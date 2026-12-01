@@ -1,6 +1,19 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Izin Jaringan -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+      Least privilege: plugin kamera pihak ketiga mendeklarasikan izin ini untuk
+      perekaman video, sedangkan SIGAP hanya memotret. Izin dihapus agar tidak
+      muncul di Play Store maupun dialog izin perangkat.
+    -->
+    <uses-permission
+        android:name="android.permission.RECORD_AUDIO"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        tools:node="remove" />
 
     <!-- Izin SIGAP-Vision: Kamera, Senter, Galeri, dan Lokasi Opsional -->
     <uses-permission android:name="android.permission.CAMERA" />

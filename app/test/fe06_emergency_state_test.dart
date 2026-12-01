@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sigap/features/dashboard/presentation/screens/home_screen.dart';
+import 'package:sigap/features/emergency/presentation/screens/emergency_beacon_screen.dart';
 import 'package:sigap/features/evacuation/presentation/screens/evacuation_guide_screen.dart';
 import 'package:sigap/features/splash/presentation/screens/splash_screen.dart';
 
@@ -91,7 +92,7 @@ void main() {
     );
 
     testWidgets(
-      'Menekan "AKTIFKAN SUAR SOS OFFLINE" membuka sheet akses darurat offline secara fungsional',
+      'Menekan "AKTIFKAN SUAR SOS OFFLINE" membuka EmergencyBeaconScreen',
       (tester) async {
         await tester.pumpWidget(
           const MaterialApp(
@@ -107,10 +108,18 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        expect(find.text('Akses Suar SOS Offline'), findsOneWidget);
-        expect(find.textContaining('FE-09'), findsOneWidget);
-        expect(find.text('Buka Sirine SOS Darurat'), findsOneWidget);
-        expect(find.text('Hubungi Kontak Darurat 112 / BPBD'), findsOneWidget);
+        expect(find.byType(EmergencyBeaconScreen), findsOneWidget);
+        expect(find.text('Suar SOS Offline'), findsOneWidget);
+        expect(find.text('Suar BLE (SIGAP-SOS)'), findsOneWidget);
+
+        // Tombol hentikan ada di bawah lipatan layar uji; gulir dulu.
+        await tester.dragUntilVisible(
+          find.text('HENTIKAN SEMUA SUAR'),
+          find.byType(ListView),
+          const Offset(0, -200),
+        );
+        await tester.pump();
+        expect(find.text('HENTIKAN SEMUA SUAR'), findsOneWidget);
       },
     );
 

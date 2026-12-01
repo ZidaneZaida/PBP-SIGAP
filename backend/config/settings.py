@@ -4,6 +4,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+import dj_database_url
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
@@ -85,14 +86,37 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 # --------------------------------------------------------------------------
-# Database — Supavisor session pooler (IPv4-compatible)
+# Database
+#
+# `DATABASE_URL` (Postgres/Neon) dipakai bila tersedia; tanpa itu development
+# memakai SQLite lokal. Vercel/Render tidak punya filesystem persisten, jadi
+# deployment WAJIB menyetel DATABASE_URL — kalau tidak, data hilang tiap deploy.
 # --------------------------------------------------------------------------
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+DATABASE_URL = env("DATABASE_URL", default="")
+
+if DATABASE_URL:
+    DATABASES = {
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=env.int("CONN_MAX_AGE", default=0),
+            conn_health_checks=env.bool("CONN_HEALTH_CHECKS", default=True),
+        )
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
+    # Vercel/Render menjalankan kode dari filesystem read-only. Tanpa
+    # DATABASE_URL, SQLite akan gagal saat menulis dan gejalanya cuma 500 tanpa
+    # penjelasan. Gagalkan lebih awal dengan pesan yang bisa ditindaklanjuti.
+    if env.bool("REQUIRE_DATABASE_URL", default=False):
+        raise ImproperlyConfigured(
+            "DATABASE_URL wajib diisi di environment deployment ini. "
+            "SQLite tidak dapat dipakai pada filesystem read-only (Vercel/Render)."
+        )
 
 if DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
     _db_name = DATABASES["default"].get("NAME")
@@ -104,6 +128,14 @@ if TEST_DB_NAME:
     DATABASES["default"]["TEST"] = {"NAME": TEST_DB_NAME}
 
 if "test" in sys.argv:
+    # Pengaman: test TIDAK PERNAH menyentuh database remote kecuali diminta
+    # eksplisit lewat TEST_DB_NAME. `manage.py test` dengan DATABASE_URL produksi
+    # akan memakai SQLite sementara, sehingga data di Neon/Supabase tetap utuh.
+    if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql" and not TEST_DB_NAME:
+        DATABASES["default"] = {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": ":memory:",
+        }
     _host = str(DATABASES["default"].get("HOST") or "")
     if _host not in {"", "localhost", "127.0.0.1"} and not env.bool(
         "ALLOW_REMOTE_TESTS", default=False

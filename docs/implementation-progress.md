@@ -40,11 +40,19 @@ Centang hanya setelah QA lulus dan dokumentasi terkait diperbarui.
 
 ## Fase D — Emergency Beacon (FE-09)
 
-- [ ] Deps: `flutter_blue_plus`, `audioplayers`, `torch_light`, `flutter_foreground_task`
-- [ ] `emergency_beacon_screen.dart` (BLE + sirene + strobo Morse)
-- [ ] Izin Android: CAMERA, FLASHLIGHT, lokasi, BLUETOOTH_*
-- [ ] Sambungkan `_openOfflineSosBeacon()` di `home_screen.dart`
-- [ ] QA-01 simulasi mode pesawat
+- [x] Deps: `flutter_ble_peripheral`, `audioplayers`, `torch_light`
+      (`flutter_blue_plus` diganti karena v2 hanya mendukung mode central)
+- [x] `emergency_beacon_screen.dart` (BLE + sirene + strobo Morse)
+- [x] Abstraksi `EmergencyBeaconDevice` + `EmergencyBeaconController` (bisa diuji)
+- [x] Sirene WAV dibangkitkan di runtime (tanpa aset audio pihak ketiga)
+- [x] Izin Android: BLUETOOTH (≤API 30), BLUETOOTH_ADMIN, WAKE_LOCK, uses-feature
+- [x] iOS: `NSBluetoothAlwaysUsageDescription`, background mode `bluetooth-peripheral`
+- [x] Least privilege: hapus `RECORD_AUDIO` & `WRITE_EXTERNAL_STORAGE` bawaan plugin kamera
+- [x] Sambungkan `_openOfflineSosBeacon()` di `home_screen.dart`
+- [x] QA: `flutter test` 66 test lulus, `flutter analyze` tanpa error/warning,
+      `flutter build apk --debug` sukses, manifest gabungan diverifikasi
+- [ ] QA-01 simulasi mode pesawat di perangkat fisik (butuh hardware BLE)
+- [ ] Background service agar BLE tetap aktif saat layar terkunci (NFR-BLE-02)
 
 ## Fase E — Model ML (menunggu dataset)
 
@@ -89,6 +97,11 @@ Centang hanya setelah QA lulus dan dokumentasi terkait diperbarui.
 | Beban sistem | `GET /damage-reports/heatmap/` throttle 60/menit + cache 30 detik | ✅ |
 | Trust boundary | Validasi bbox Padang, skor 0–1, tipe MIME, ukuran foto ≤ 5 MB | ✅ |
 | Offline-first | Kegagalan jaringan tidak menghapus/menyembunyikan data lokal | ✅ |
+| Keamanan fitur | Suar SOS tidak mengirim data apa pun ke server (100% on-device) | ✅ |
+| Keamanan fitur | BLE memakai UUID kustom, bukan layanan standar Bluetooth SIG | ✅ |
+| Privasi | Koordinat suar hanya di memori (tidak dipersistensi/diunggah) | ✅ |
+| Least privilege | `RECORD_AUDIO` & `WRITE_EXTERNAL_STORAGE` dihapus dari manifest gabungan | ✅ |
+| Keselamatan UX | "Hentikan semua suar" wajib konfirmasi (aksi tak mudah dibalik) | ✅ |
 | Belum | Rotasi/penyimpanan token JWT di secure storage (saat ini SharedPreferences) | ⬜ |
 | Belum | Rate limit endpoint `officer/*` terpisah dari throttle anon | ⬜ |
 
@@ -105,3 +118,6 @@ Centang hanya setelah QA lulus dan dokumentasi terkait diperbarui.
 | 2026-11-28 | `client_report_id` berupa `CharField`, bukan UUID | ID laporan Flutter berbentuk `vision_<millis>`, bukan UUID |
 | 2026-11-28 | Laporan hanya-di-server memakai pratinjau bottom sheet | Layar hasil penuh butuh berkas gambar lokal di perangkat |
 | 2026-11-28 | Shelter server di-merge, bukan menggantikan katalog bawaan | Panduan evakuasi harus tetap berfungsi offline |
+| 2026-11-29 | BLE memakai `flutter_ble_peripheral`, bukan `flutter_blue_plus` | v2 hanya central; beacon butuh mode peripheral/advertising |
+| 2026-11-29 | Sirene WAV dibangkitkan di runtime | Tanpa aset biner & tanpa lisensi audio pihak ketiga |
+| 2026-11-29 | `compileSdk` di-pin 37 + `flutter_tts` dinaikkan ke 4.2.5 | `permission_handler_android` 14.x menuntut SDK 37; flutter_tts 3.8.5 masih compileSdk 31 sehingga build gagal |

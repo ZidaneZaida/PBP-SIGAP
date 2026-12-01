@@ -12,6 +12,8 @@ Folder ini berisi seluruh dokumentasi teknis untuk pengembangan backend **SIGAP 
 | [`api-documentation.md`](./api-documentation.md) | Dokumentasi seluruh endpoint REST API (57 endpoint) |
 | [`backend-implementation.md`](./backend-implementation.md) | Status implementasi, langkah manual, troubleshooting |
 | [`implementation-progress.md`](./implementation-progress.md) | Checklist progres fitur per fase revisi v2.1 |
+| [`emergency-beacon.md`](./emergency-beacon.md) | Modul Suar SOS Darurat offline (FE-09) |
+| [`testing-online.md`](./testing-online.md) | Panduan deploy & testing online (Vercel + Neon) |
 
 ## 📦 Dokumen Produk
 
