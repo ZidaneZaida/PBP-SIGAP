@@ -191,3 +191,5 @@ Dihitung dari 58 baris tabel di atas (§1–§8).
 Integrated dengan bukti E2E.
 
 | 23 | GET | `dashboard/` | APP | tidak | N | Not Started | P2 | — | 0 pemakaian; cuaca home hardcoded |
+
+**Keluarga — bukti Flutter lokal:** `GET /api/family/my-groups/` dan `POST /api/family/groups/` diuji di transport repository. Inbox tanpa grup dan tampilan anggota diuji pada widget dengan respons sintetis; E2E browser belum diverifikasi.

@@ -1,10 +1,10 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sigap/main.dart';
 import 'package:sigap/features/alerts/presentation/screens/alerts_screen.dart';
 import 'package:sigap/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:sigap/features/family/presentation/screens/family_assistance_screen.dart';
-import 'package:sigap/features/family/presentation/screens/keluarga_screen.dart';
 import 'package:sigap/features/map/presentation/screens/risk_map_screen.dart';
 import 'package:sigap/features/settings/presentation/screens/settings_screen.dart';
 import 'package:sigap/features/profile/presentation/screens/profile_screen.dart';
@@ -469,114 +469,9 @@ void main() {
   );
 
   testWidgets(
-    'KeluargaScreen loads with fixed header, status bar, family cards, ping, quick chat modal, and add family',
-    (WidgetTester tester) async {
-      await tester.pumpWidget(const MaterialApp(home: KeluargaScreen()));
-
-      // 1. ATURAN GLOBAL: FIXED HEADER & TITLE
-      expect(find.text('Pantauan Keluarga'), findsOneWidget);
-      expect(find.text('Jaringan Darurat Padang Siaga'), findsOneWidget);
-      expect(find.text('Siaga Jaringan'), findsOneWidget);
-
-      // 2. BAR "STATUS SAYA" (Di Bagian Paling Atas)
-      expect(find.text('Status Anda:'), findsOneWidget);
-      expect(find.text('🟢 AMAN (Update 2 mnt lalu)'), findsOneWidget);
-      expect(find.text('Ubah Status'), findsOneWidget);
-
-      // Uji Buka Modal Ubah Status Saya
-      await tester.tap(find.text('Ubah Status'));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Perbarui Status Anda'), findsOneWidget);
-      expect(find.text('🟢 SAYA AMAN'), findsOneWidget);
-      expect(find.text('🟡 SEDANG EVAKUASI / DI PERJALANAN'), findsOneWidget);
-      expect(find.text('🔴 BUTUH BANTUAN DARURAT (SOS)'), findsOneWidget);
-
-      // Pilih Opsi Bantuan Darurat
-      await tester.ensureVisible(find.text('🔴 BUTUH BANTUAN DARURAT (SOS)'));
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(find.text('🔴 BUTUH BANTUAN DARURAT (SOS)'));
-      await tester.pump(const Duration(milliseconds: 200));
-
-      // Simpan Status
-      await tester.ensureVisible(find.text('Simpan & Beri Tahu Keluarga'));
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(find.text('Simpan & Beri Tahu Keluarga'));
-      await tester.pump(const Duration(milliseconds: 300));
-
-      // Verifikasi Status Baru Tercermin di Bar
-      expect(find.text('🔴 BUTUH BANTUAN (Baru saja)'), findsOneWidget);
-
-      // 3. DAFTAR ANGGOTA KELUARGA (Vertical List)
-      expect(find.text('Anggota Keluarga Terhubung (3)'), findsOneWidget);
-
-      // Item 1: Ibu (Hijau - Aman)
-      expect(find.text('Ibu'), findsOneWidget);
-      expect(find.text('Aman di Masjid Raya'), findsOneWidget);
-      expect(find.text('🔋 78%'), findsOneWidget);
-      expect(find.text('2 mnt lalu'), findsOneWidget);
-
-      // Item 2: Adik Aulia (Oranye - Menunggu Konfirmasi)
-      expect(find.text('Adik Aulia'), findsOneWidget);
-      expect(find.text('Menuju Shelter UNP'), findsOneWidget);
-      expect(find.text('🔋 42%'), findsOneWidget);
-      expect(find.text('5 mnt lalu'), findsOneWidget);
-
-      // Item 3: Ayah Hendra (Merah - Belum Terhubung)
-      expect(find.text('Ayah Hendra'), findsOneWidget);
-      expect(find.text('Belum merespons'), findsOneWidget);
-      expect(find.text('🔋 15%'), findsOneWidget);
-      expect(find.text('18 mnt lalu'), findsOneWidget);
-
-      // 4. UJI FUNGSI PING / MINTA KABAR (LONCENG)
-      final pingIcons = find.byIcon(Icons.notifications_outlined);
-      expect(pingIcons, findsWidgets);
-      await tester.tap(pingIcons.first);
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(
-        find.textContaining('Permintaan kabar dicatat di perangkat ini untuk Ibu'),
-        findsOneWidget,
-      );
-
-      // 5. UJI MODAL PESAN CEPAT (CANNED RESPONSES)
-      final chatButtons = find.byIcon(Icons.chat_bubble_outline_rounded);
-      expect(chatButtons, findsWidgets);
-      await tester.tap(chatButtons.first);
-      await tester.pump(const Duration(milliseconds: 300));
-
-      // Verifikasi 3 Tombol Balasan Instan Berukuran Besar
-      expect(find.text('Pesan Cepat ke Ibu'), findsOneWidget);
-      expect(find.text('Saya sudah aman di titik kumpul'), findsOneWidget);
-      expect(find.text('Baterai HP saya kritis!'), findsOneWidget);
-      expect(find.text('Tolong jemput di lokasi saya'), findsOneWidget);
-
-      // Tap balasan instan pertama
-      await tester.ensureVisible(find.text('Saya sudah aman di titik kumpul'));
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(
-        find.text('Saya sudah aman di titik kumpul'),
-        warnIfMissed: false,
-      );
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(
-        find.textContaining('Saya sudah aman di titik kumpul'),
-        findsOneWidget,
-      );
-
-      // 6. UJI TOMBOL TAMBAH KELUARGA (FAB & LIST FOOTER)
-      expect(find.text('+ Tambah Keluarga'), findsOneWidget);
-      expect(find.text('+ Tambah Keluarga via WhatsApp'), findsOneWidget);
-
-      // 7. BOTTOM NAVIGATION BAR (Tab Keluarga Aktif)
-      expect(find.text('Beranda'), findsOneWidget);
-      expect(find.text('Peringatan'), findsOneWidget);
-      expect(find.text('Peta Siaga'), findsOneWidget);
-      expect(find.text('Keluarga'), findsWidgets);
-    },
-  );
-
-  testWidgets(
     'Navigation routing, state preservation across tabs, and settings slide transition',
     (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
       await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
       await tester.pump(const Duration(milliseconds: 100));
 

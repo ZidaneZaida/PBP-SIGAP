@@ -1263,3 +1263,4 @@ Header wajib: `X-Internal-Token: $INTERNAL_SYNC_TOKEN`
 | POST | `/api/internal/sync-bmkg/` | token | Opsional, penjadwal eksternal |
 
 **Total:** 57 endpoint. **Baru dari versi 1.0:** 19 endpoint (ditandai **Baru**).
+**Pembacaan status sendiri:** `GET /api/family/groups/{group_id}/status/` memerlukan sesi anggota aktif; `data.status` dan `data.reported_at` bernilai `null` bila belum melapor. Daftar anggota memakai `GET /api/family/groups/{group_id}/members/`; `latest_status` tidak diturunkan dari keanggotaan.

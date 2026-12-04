@@ -1,5 +1,8 @@
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_config.dart';
+
+/// Import ulang agar `ApiException` dapat dipakai di `catch` pada layar.
+export '../../../core/network/api_client.dart' show ApiException;
 /// Satu anggota grup seperti yang dilihat **pemanggil**.
 ///
 /// [displayName] sudah memperhitungkan alias pribadi: bila pemanggil menamai
@@ -39,6 +42,62 @@ class FamilyMemberDto {
       reportedAt: latest is Map<String, dynamic>
           ? DateTime.tryParse(latest['reported_at']?.toString() ?? '')
           : null,
+    );
+  }
+}
+
+/// Bukti status yang dikonfirmasi server (bukan klaim klien).
+class FamilyStatusAck {
+  final String status;
+  final String message;
+  final bool locationShared;
+  final DateTime? reportedAt;
+
+  const FamilyStatusAck({
+    required this.status,
+    this.message = '',
+    this.locationShared = false,
+    this.reportedAt,
+  });
+
+  /// Membaca payload status. ``null`` hanya bila objeknya kosong sama sekali.
+  static FamilyStatusAck? fromJson(Map<String, dynamic> json) {
+    final status = json['status']?.toString() ?? '';
+    if (status.isEmpty) {
+      // Respons GET tanpa laporan: `{"status": null}` berarti belum ada kabar.
+      return null;
+    }
+    return FamilyStatusAck(
+      status: status,
+      message: json['message']?.toString() ?? '',
+      locationShared: json['location_shared'] == true,
+      reportedAt: DateTime.tryParse(
+        (json['reported_at'] ?? json['created_at'])?.toString() ?? '',
+      ),
+    );
+  }
+}
+
+/// Satu grup tempat pemanggil menjadi anggota.
+class FamilyGroupDto {
+  final String id;
+  final String name;
+  final bool isGroupAdmin;
+
+  const FamilyGroupDto({
+    required this.id,
+    required this.name,
+    this.isGroupAdmin = false,
+  });
+
+  static FamilyGroupDto? fromJson(Map<String, dynamic> json) {
+    final id = json['id']?.toString() ?? '';
+    if (id.isEmpty) return null;
+    final name = json['name']?.toString() ?? '';
+    return FamilyGroupDto(
+      id: id,
+      name: name.isEmpty ? 'Grup tanpa nama' : name,
+      isGroupAdmin: json['is_group_admin'] == true,
     );
   }
 }
@@ -89,12 +148,62 @@ class FamilyRepository {
 
   ApiClient get _api => client ?? ApiClient();
 
-  Future<List<String>> myGroupIds() async {
-    final response = await _api.get(ApiConfig.familyGroups, requiresAuth: true);
-    return _asList(response)
-        .map((item) => item['id']?.toString() ?? '')
-        .where((id) => id.isNotEmpty)
+  /// Daftar grup tempat pemanggil menjadi anggota.
+  ///
+  /// Memakai `GET /api/family/my-groups/` — **bukan** `GET /api/family/groups/`,
+  /// yang di backend hanya menerima POST untuk membuat grup (405 bila dibaca).
+  ///
+  /// Respons kosong menghasilkan daftar kosong (pengguna belum punya grup),
+  /// sedangkan respons dengan format tak dikenal **dilempar** sebagai
+  /// [ApiException] agar UI tidak menyamakan "gagal" dengan "belum ada".
+  Future<List<FamilyGroupDto>> myGroups() async {
+    final response = await _api.get(
+      ApiConfig.familyMyGroups,
+      requiresAuth: true,
+    );
+    // MyGroupsView mengembalikan `{"status": "success", "data": [...]}`; envelope
+    // dibuka ApiClient, jadi di sini diharapkan List. Map ber-`results` hanya
+    // untuk kompatibilitas bila backend kelak memaginasi.
+    final data = response is List
+        ? response
+        : response is Map<String, dynamic>
+            ? response['results']
+            : null;
+    if (data is! List) {
+      throw ApiException(
+        statusCode: 500,
+        code: 'PARSING_ERROR',
+        message: 'Format respons daftar grup tidak dikenali.',
+      );
+    }
+    return data
+        .whereType<Map<String, dynamic>>()
+        .map(FamilyGroupDto.fromJson)
+        .whereType<FamilyGroupDto>()
         .toList();
+  }
+
+  Future<List<String>> myGroupIds() async =>
+      (await myGroups()).map((g) => g.id).toList();
+
+  /// Membuat grup baru; pemanggil menjadi admin.
+  Future<FamilyGroupDto> createGroup(String name) async {
+    final response = await _api.post(
+      ApiConfig.familyGroups,
+      requiresAuth: true,
+      body: {'name': name.trim()},
+    );
+    final dto = response is Map<String, dynamic>
+        ? FamilyGroupDto.fromJson(response)
+        : null;
+    if (dto == null) {
+      throw ApiException(
+        statusCode: 500,
+        code: 'PARSING_ERROR',
+        message: 'Format respons grup tidak dikenali.',
+      );
+    }
+    return dto;
   }
 
   Future<List<FamilyMemberDto>> members(String groupId) async {
@@ -195,16 +304,57 @@ class FamilyRepository {
     );
   }
 
-  static List<Map<String, dynamic>> _asList(dynamic response) {
-    if (response is List) {
-      return response.whereType<Map<String, dynamic>>().toList();
+  /// Status terakhir **pemanggil** di grup ini, atau ``null`` bila belum ada.
+  Future<FamilyStatusAck?> myStatus(String groupId) async {
+    final response = await _api.get(
+      ApiConfig.familyGroupStatus(groupId),
+      requiresAuth: true,
+    );
+    if (response is! Map<String, dynamic>) {
+      throw ApiException(
+        statusCode: 500,
+        code: 'PARSING_ERROR',
+        message: 'Format respons status tidak dikenali.',
+      );
     }
-    if (response is Map<String, dynamic>) {
-      final results = response['results'];
-      if (results is List) {
-        return results.whereType<Map<String, dynamic>>().toList();
-      }
+    return FamilyStatusAck.fromJson(response);
+  }
+
+  /// Mengirim status ke satu grup tujuan. Pesan sukses hanya ditampilkan
+  /// setelah server mengonfirmasi — kegagalan **dilempar**, bukan dianggap
+  /// terkirim.
+  Future<FamilyStatusAck> shareStatus({
+    required String groupId,
+    required String status,
+    String message = '',
+    bool shareLocation = false,
+    double? latitude,
+    double? longitude,
+  }) async {
+    final body = <String, dynamic>{
+      'status': status,
+      'message': message,
+      'share_location': shareLocation,
+    };
+    if (shareLocation && latitude != null && longitude != null) {
+      body['latitude'] = latitude;
+      body['longitude'] = longitude;
     }
-    return const [];
+    final response = await _api.post(
+      ApiConfig.familyGroupStatus(groupId),
+      requiresAuth: true,
+      body: body,
+    );
+    final ack = response is Map<String, dynamic>
+        ? FamilyStatusAck.fromJson(response)
+        : null;
+    if (ack == null || ack.reportedAt == null) {
+      throw ApiException(
+        statusCode: 500,
+        code: 'PARSING_ERROR',
+        message: 'Server tidak mengonfirmasi status yang dikirim.',
+      );
+    }
+    return ack;
   }
 }

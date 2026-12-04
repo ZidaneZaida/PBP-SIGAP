@@ -160,6 +160,62 @@ class FamilyInvitationTest(TestCase):
                 family_group_id=self.group_id, user=self.target
             ).exists()
         )
+        # Status kedaluwarsa harus tersimpan, bukan ikut ter-rollback bersama
+        # exception penolakan di transaksi yang sama.
+        self.assertEqual(
+            FamilyInvitation.objects.get(pk=invitation_id).status,
+            FamilyInvitation.Status.EXPIRED,
+        )
+
+    def test_undangan_kedaluwarsa_tidak_tampil_sebagai_menunggu(self):
+        invitation_id = self._invite(str(self.target.pk)).json()["data"]["id"]
+        FamilyInvitation.objects.filter(pk=invitation_id).update(
+            expires_at=timezone.now() - timedelta(minutes=1)
+        )
+
+        self.client.force_authenticate(self.target)
+        incoming = self.client.get("/api/family/invitations/").json()["data"]
+        self.assertEqual(incoming["incoming"], [])
+        self.assertEqual(
+            FamilyInvitation.objects.get(pk=invitation_id).status,
+            FamilyInvitation.Status.EXPIRED,
+        )
+
+        self.client.force_authenticate(self.admin)
+        sent = self.client.get("/api/family/invitations/").json()["data"]
+        self.assertEqual(sent["sent"], [])
+
+    def test_undangan_kedaluwarsa_tidak_menghalangi_undangan_baru(self):
+        first = self._invite(str(self.target.pk)).json()["data"]["id"]
+        FamilyInvitation.objects.filter(pk=first).update(
+            expires_at=timezone.now() - timedelta(minutes=1)
+        )
+
+        response = self._invite(str(self.target.pk))
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertNotEqual(response.json()["data"]["id"], first)
+        self.assertEqual(
+            FamilyInvitation.objects.filter(
+                family_group_id=self.group_id,
+                invited_user=self.target,
+                status=FamilyInvitation.Status.PENDING,
+            ).count(),
+            1,
+        )
+
+    def test_undangan_kedaluwarsa_tidak_bisa_dibatalkan(self):
+        invitation_id = self._invite(str(self.target.pk)).json()["data"]["id"]
+        FamilyInvitation.objects.filter(pk=invitation_id).update(
+            expires_at=timezone.now() - timedelta(minutes=1)
+        )
+        response = self.client.delete(
+            f"/api/family/groups/{self.group_id}/invitations/{invitation_id}/"
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            FamilyInvitation.objects.get(pk=invitation_id).status,
+            FamilyInvitation.Status.EXPIRED,
+        )
 
 
 class MemberAliasTest(TestCase):

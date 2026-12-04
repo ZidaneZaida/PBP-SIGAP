@@ -31,7 +31,9 @@ class ApiConfig {
   static const String tsunamiShelters = '/api/shelters/tsunami/';
 
   // Family endpoints
+  /// Buat grup (POST). Membaca daftar grup memakai [familyMyGroups].
   static const String familyGroups = '/api/family/groups/';
+  static const String familyMyGroups = '/api/family/my-groups/';
   static const String familyJoin = '/api/family/join/';
   static const String familyInvitations = '/api/family/invitations/';
 
@@ -48,6 +50,10 @@ class ApiConfig {
   /// Alias pribadi: bagaimana pemanggil memanggil anggota lain.
   static String familyMemberAlias(String groupId, String userId) =>
       '/api/family/groups/$groupId/alias/$userId/';
+
+  /// Status keselamatan grup: baca status sendiri (GET) dan kirim (POST).
+  static String familyGroupStatus(String groupId) =>
+      '/api/family/groups/$groupId/status/';
 
   // SIGAP-Vision / Damage Assessment endpoints (Revisi Zidan v2.1-Finalized)
   static const String damageReports = '/api/damage-reports/';

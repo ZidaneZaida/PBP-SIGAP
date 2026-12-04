@@ -2,7 +2,7 @@
 
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -30,8 +30,10 @@ from apps.family.serializers import (
 from apps.family.services import (
     active_admin_count,
     active_membership,
+    expire_stale_invitations,
     group_by_invite_code,
     members_with_latest_status,
+    need_help_count,
     require_admin,
     require_member,
 )
@@ -46,9 +48,7 @@ def _get_group(pk):
 
 
 def _get_membership(group, user_id):
-    membership = FamilyMembership.objects.filter(
-        family_group=group, user_id=user_id
-    ).first()
+    membership = FamilyMembership.objects.filter(family_group=group, user_id=user_id).first()
     if membership is None:
         raise NotFound("Anggota tidak ditemukan di grup ini.")
     return membership
@@ -101,9 +101,7 @@ class MyGroupsView(APIView):
                     "pending_count": group.memberships.filter(
                         status=FamilyMembership.Status.PENDING
                     ).count(),
-                    "need_help_count": SafetyStatus.objects.filter(
-                        family_group=group, status=SafetyStatus.Value.NEED_HELP
-                    ).values("user").distinct().count(),
+                    "need_help_count": need_help_count(group),
                 }
             )
         return ok(results)
@@ -133,9 +131,11 @@ class JoinGroupView(APIView):
         )
         if not created and membership.status == FamilyMembership.Status.PENDING:
             return ok(
-                {"family_group": {"id": str(group.id), "name": group.name},
-                 "status": membership.status,
-                 "requested_at": membership.requested_at},
+                {
+                    "family_group": {"id": str(group.id), "name": group.name},
+                    "status": membership.status,
+                    "requested_at": membership.requested_at,
+                },
                 "Permintaan sebelumnya masih menunggu persetujuan.",
             )
         if not created:
@@ -163,9 +163,7 @@ class MembersView(APIView):
             a.target_user_id: a.alias
             for a in MemberAlias.objects.filter(family_group=group, owner=request.user)
         }
-        members = [
-            member_payload(m, aliases) for m in members_with_latest_status(group)
-        ]
+        members = [member_payload(m, aliases) for m in members_with_latest_status(group)]
         return ok(
             {
                 "group": {"id": str(group.id), "name": group.name},
@@ -192,6 +190,8 @@ class CreateInvitationView(APIView):
         if active_membership(group, invited_user) is not None:
             raise ValidationError({"user_id": "Akun tersebut sudah menjadi anggota grup."})
 
+        # Undangan kedaluwarsa tidak boleh menghalangi undangan baru.
+        expire_stale_invitations(family_group=group, invited_user=invited_user)
         pending = FamilyInvitation.objects.filter(
             family_group=group,
             invited_user=invited_user,
@@ -202,12 +202,20 @@ class CreateInvitationView(APIView):
                 {"user_id": "Sudah ada undangan yang menunggu jawaban untuk akun ini."}
             )
 
-        invitation = FamilyInvitation.objects.create(
-            family_group=group,
-            invited_by=request.user,
-            invited_user=invited_user,
-            expires_at=timezone.now() + timedelta(days=INVITATION_TTL_DAYS),
-        )
+        try:
+            with transaction.atomic():
+                invitation = FamilyInvitation.objects.create(
+                    family_group=group,
+                    invited_by=request.user,
+                    invited_user=invited_user,
+                    expires_at=timezone.now() + timedelta(days=INVITATION_TTL_DAYS),
+                )
+        except IntegrityError as exc:
+            # Dua permintaan undang bersamaan: constraint uniq_pending_invitation
+            # menahan yang kedua, bukan membuat duplikat.
+            raise ValidationError(
+                {"user_id": "Sudah ada undangan yang menunggu jawaban untuk akun ini."}
+            ) from exc
         return ok(invitation_payload(invitation), "Undangan terkirim", status_code=201)
 
 
@@ -217,6 +225,15 @@ class MyInvitationsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        # Undangan lewat waktu tidak boleh tampil seolah masih menunggu.
+        expire_stale_invitations(invited_user=request.user)
+        expire_stale_invitations(
+            group_ids=FamilyMembership.objects.filter(
+                user=request.user,
+                status=FamilyMembership.Status.ACTIVE,
+                is_group_admin=True,
+            ).values("family_group_id")
+        )
         incoming = (
             FamilyInvitation.objects.select_related("family_group", "invited_by")
             .filter(invited_user=request.user, status=FamilyInvitation.Status.PENDING)
@@ -245,6 +262,10 @@ class RespondInvitationView(APIView):
         if action not in {"accept", "decline"}:
             raise ValidationError({"action": "Gunakan 'accept' atau 'decline'."})
 
+        # Undangan lewat waktu ditandai di transaksi tersendiri, di luar blok
+        # yang akan di-rollback oleh exception penolakan di bawah.
+        expire_stale_invitations(invited_user=request.user)
+
         with transaction.atomic():
             invitation = (
                 FamilyInvitation.objects.select_for_update()
@@ -255,14 +276,11 @@ class RespondInvitationView(APIView):
             if invitation is None:
                 raise NotFound("Undangan tidak ditemukan.")
 
-            if invitation.status != FamilyInvitation.Status.PENDING:
-                raise ValidationError(
-                    {"status": "Undangan ini sudah dijawab atau dibatalkan."}
-                )
             if invitation.expires_at <= timezone.now():
-                invitation.status = FamilyInvitation.Status.EXPIRED
-                invitation.save(update_fields=["status", "updated_at"])
                 raise ValidationError({"status": "Undangan sudah kedaluwarsa."})
+
+            if invitation.status != FamilyInvitation.Status.PENDING:
+                raise ValidationError({"status": "Undangan ini sudah dijawab atau dibatalkan."})
 
             if action == "decline":
                 invitation.status = FamilyInvitation.Status.DECLINED
@@ -299,15 +317,23 @@ class CancelInvitationView(APIView):
     def delete(self, request, group_id, invitation_id):
         group = _get_group(group_id)
         require_admin(group, request.user)
-        invitation = FamilyInvitation.objects.filter(
-            pk=invitation_id,
-            family_group=group,
-            status=FamilyInvitation.Status.PENDING,
-        ).first()
-        if invitation is None:
-            raise NotFound("Undangan aktif tidak ditemukan.")
-        invitation.status = FamilyInvitation.Status.CANCELLED
-        invitation.save(update_fields=["status", "updated_at"])
+        expire_stale_invitations(family_group=group)
+        with transaction.atomic():
+            # Kunci baris agar penerima tidak bisa menerima undangan yang sedang
+            # dibatalkan (dan sebaliknya) pada saat yang sama.
+            invitation = (
+                FamilyInvitation.objects.select_for_update()
+                .filter(
+                    pk=invitation_id,
+                    family_group=group,
+                    status=FamilyInvitation.Status.PENDING,
+                )
+                .first()
+            )
+            if invitation is None:
+                raise NotFound("Undangan aktif tidak ditemukan.")
+            invitation.status = FamilyInvitation.Status.CANCELLED
+            invitation.save(update_fields=["status", "updated_at"])
         return ok(message="Undangan dibatalkan")
 
 
@@ -320,9 +346,7 @@ class MemberAliasView(APIView):
         group = _get_group(group_id)
         require_member(group, request.user)
         if str(request.user.pk) == str(user_id):
-            raise ValidationError(
-                {"alias": "Tidak perlu memberi panggilan untuk diri sendiri."}
-            )
+            raise ValidationError({"alias": "Tidak perlu memberi panggilan untuk diri sendiri."})
         target = FamilyMembership.objects.filter(
             family_group=group,
             user_id=user_id,
@@ -442,6 +466,24 @@ class TransferAdminView(APIView):
 
 class SubmitStatusView(APIView):
     permission_classes = [IsAuthenticated]
+
+    def get(self, request, group_id):
+        """Status terakhir pemanggil di grup ini (bukan status anggota lain)."""
+        group = _get_group(group_id)
+        require_member(group, request.user)
+        latest = SafetyStatus.objects.filter(
+            family_group=group, user=request.user
+        ).first()
+        if latest is None:
+            return ok({"status": None, "reported_at": None})
+        return ok(
+            {
+                "status": latest.status,
+                "message": latest.message,
+                "location_shared": latest.latitude is not None,
+                "reported_at": latest.created_at,
+            }
+        )
 
     def post(self, request, group_id):
         group = _get_group(group_id)

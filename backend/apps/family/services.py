@@ -1,9 +1,34 @@
 """Aturan bisnis grup keluarga."""
 
 from django.db.models import OuterRef, Subquery
+from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
-from apps.family.models import FamilyGroup, FamilyMembership, SafetyStatus
+from apps.family.models import (
+    FamilyGroup,
+    FamilyInvitation,
+    FamilyMembership,
+    SafetyStatus,
+)
+
+
+def expire_stale_invitations(invited_user=None, family_group=None, group_ids=None):
+    """Tandai undangan pending yang lewat waktu sebagai ``expired``.
+
+    Dipanggil di luar blok transaksi yang melempar exception, sehingga
+    perubahan status tidak ikut ter-rollback bersama penolakan/validasi.
+    """
+    queryset = FamilyInvitation.objects.filter(
+        status=FamilyInvitation.Status.PENDING,
+        expires_at__lte=timezone.now(),
+    )
+    if invited_user is not None:
+        queryset = queryset.filter(invited_user=invited_user)
+    if family_group is not None:
+        queryset = queryset.filter(family_group=family_group)
+    if group_ids is not None:
+        queryset = queryset.filter(family_group_id__in=group_ids)
+    return queryset.update(status=FamilyInvitation.Status.EXPIRED, updated_at=timezone.now())
 
 
 def active_membership(group, user):
@@ -35,14 +60,12 @@ def active_admin_count(group):
 
 
 def members_with_latest_status(group):
-    latest = SafetyStatus.objects.filter(
-        family_group=group, user=OuterRef("user")
-    ).order_by("-created_at")
+    latest = SafetyStatus.objects.filter(family_group=group, user=OuterRef("user")).order_by(
+        "-created_at"
+    )
 
     return (
-        FamilyMembership.objects.filter(
-            family_group=group, status=FamilyMembership.Status.ACTIVE
-        )
+        FamilyMembership.objects.filter(family_group=group, status=FamilyMembership.Status.ACTIVE)
         .select_related("user")
         .annotate(
             latest_status=Subquery(latest.values("status")[:1]),
@@ -52,6 +75,23 @@ def members_with_latest_status(group):
             latest_at=Subquery(latest.values("created_at")[:1]),
         )
         .order_by("joined_at")
+    )
+
+
+def need_help_count(group):
+    """Anggota aktif yang **laporan terakhirnya** berstatus ``need_help``.
+
+    Menghitung laporan terakhir tiap anggota, bukan semua laporan historis:
+    anggota yang pernah minta bantuan lalu melapor aman tidak lagi dihitung.
+    """
+    latest = SafetyStatus.objects.filter(family_group=group, user=OuterRef("user")).order_by(
+        "-created_at"
+    )
+    return (
+        FamilyMembership.objects.filter(family_group=group, status=FamilyMembership.Status.ACTIVE)
+        .annotate(latest_status=Subquery(latest.values("status")[:1]))
+        .filter(latest_status=SafetyStatus.Value.NEED_HELP)
+        .count()
     )
 
 

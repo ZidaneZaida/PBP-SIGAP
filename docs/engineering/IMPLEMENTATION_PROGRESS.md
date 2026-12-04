@@ -173,3 +173,7 @@ SEC-12) tercatat di `PROJECT_AUDIT.md` dan akan dipindahkan ke tabel ini saat mu
 | ID | Modul | Severity | Ringkasan | Status |
 |---|---|---|---|---|
 | — | — | — | — | — |
+
+### Keluarga berbasis ID — In Progress (working tree e986f01)
+
+Regresi Flutter lokal: `cd app && flutter test --no-pub --dart-define=API_BASE_URL=http://127.0.0.1:8000` — 87 lulus, 1 dilewati. Test navigasi sempat gagal karena timer request menunggu penyimpanan sesi; fixture SharedPreferences diinisialisasi, assertion navigasi dipertahankan. `test/keluarga_screen_test.dart` memakai transport HTTP uji: penerima tanpa grup melihat undangan tanpa membaca anggota; anggota melihat alias dari respons. Bukan bukti browser. Gate dua profil, isolasi akun setelah login ulang, status lintas Beranda/Keluarga dan kegagalan jaringan belum ditutup.

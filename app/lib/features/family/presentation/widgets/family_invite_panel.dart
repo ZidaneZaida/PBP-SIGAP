@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-import 'package:sigap/core/network/api_client.dart';
 import 'package:sigap/core/network/token_manager.dart';
 import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/features/family/data/family_repository.dart';
@@ -31,6 +30,7 @@ class _FamilyInvitePanelState extends State<FamilyInvitePanel> {
 
   String? _myId;
   String? _groupId;
+  List<FamilyGroupDto> _groups = const [];
   List<FamilyInvitationDto> _incoming = const [];
   List<FamilyInvitationDto> _sent = const [];
   List<FamilyMemberDto> _members = const [];
@@ -60,38 +60,75 @@ class _FamilyInvitePanelState extends State<FamilyInvitePanel> {
 
   /// Memuat ID akun, grup, undangan, dan anggota.
   ///
-  /// Kegagalan jaringan ditampilkan sebagai box peringatan dan **tidak**
-  /// diubah menjadi daftar kosong, agar "belum ada" tidak tertukar dengan
-  /// "gagal memuat".
+  /// Inbox undangan dimuat **independen** dari daftar grup: penerima yang belum
+  /// punya grup tetap harus melihat undangan masuk. Kegagalan apa pun
+  /// ditampilkan sebagai box peringatan dan **tidak** diubah menjadi daftar
+  /// kosong, agar "belum ada" tidak tertukar dengan "gagal memuat".
   Future<void> _load() async {
     if (mounted) setState(() => _loading = true);
-    String? error;
+    final errors = <String>[];
     var incoming = <FamilyInvitationDto>[];
     var sent = <FamilyInvitationDto>[];
     var members = <FamilyMemberDto>[];
+    var groups = <FamilyGroupDto>[];
     var groupId = _groupId;
+
+    String describe(Object e) {
+      if (e is ApiException) {
+        return e.statusCode == 401
+            ? 'Sesi berakhir. Silakan masuk kembali.'
+            : e.firstErrorMessage;
+      }
+      return 'Tidak dapat menghubungi server keluarga.';
+    }
+
     try {
       _myId = (await TokenManager.getUserData())?['id']?.toString();
-      final groups = await _repo.myGroupIds();
-      groupId ??= groups.isNotEmpty ? groups.first : null;
+    } catch (_) {
+      errors.add('ID SIGAP tidak dapat dibaca dari sesi.');
+    }
+
+    try {
+      groups = await _repo.myGroups();
+    } catch (e) {
+      errors.add('Daftar grup gagal dimuat: ${describe(e)}');
+    }
+
+    // Pilihan grup harus tetap terlihat: pakai grup yang diminta, atau grup
+    // pertama yang adminnya sendiri, atau grup pertama.
+    if (groups.isNotEmpty &&
+        !groups.any((g) => g.id == groupId)) {
+      groupId = (groups.firstWhere(
+        (g) => g.isGroupAdmin,
+        orElse: () => groups.first,
+      ))
+          .id;
+    }
+
+    try {
       final inbox = await _repo.invitations();
       incoming = inbox.incoming;
       sent = inbox.sent;
-      if (groupId != null) members = await _repo.members(groupId);
-    } on ApiException catch (e) {
-      error = e.statusCode == 401
-          ? 'Sesi berakhir. Silakan masuk kembali.'
-          : e.firstErrorMessage;
-    } catch (_) {
-      error = 'Tidak dapat menghubungi server keluarga.';
+    } catch (e) {
+      errors.add('Undangan gagal dimuat: ${describe(e)}');
     }
+
+    if (groupId != null) {
+      try {
+        members = await _repo.members(groupId);
+      } catch (e) {
+        errors.add('Anggota gagal dimuat: ${describe(e)}');
+      }
+    }
+
     if (!mounted) return;
     setState(() {
+      _groups = groups;
       _groupId = groupId;
       _incoming = incoming;
       _sent = sent;
       _members = members;
-      _error = error;
+      _error = errors.isEmpty ? null : errors.join('\n');
       _loading = false;
     });
   }
@@ -120,6 +157,71 @@ class _FamilyInvitePanelState extends State<FamilyInvitePanel> {
       _snack('Undangan belum terkirim. Periksa koneksi lalu coba lagi.');
     }
   }
+
+  /// Membuat grup baru; pembuat menjadi admin dan langsung dipilih.
+  Future<void> _createGroup() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Buat grup keluarga'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 100,
+          decoration: const InputDecoration(
+            labelText: 'Nama grup',
+            hintText: 'Contoh: Keluarga Rani',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('Buat'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.trim().isEmpty || !mounted) return;
+    try {
+      final group = await _repo.createGroup(name);
+      _groupId = group.id;
+      _snack('Grup "${group.name}" dibuat. Anda admin grup ini.');
+      await _load();
+    } on ApiException catch (e) {
+      _snack(e.firstErrorMessage);
+    } catch (_) {
+      _snack('Grup belum dibuat. Periksa koneksi lalu coba lagi.');
+    }
+  }
+
+  Future<void> _cancelInvitation(FamilyInvitationDto invitation) async {
+    final groupId = invitation.groupId;
+    try {
+      await _repo.cancelInvitation(groupId, invitation.id);
+      _snack('Undangan ke ${invitation.invitedUserName} dibatalkan.');
+      await _load();
+    } on ApiException catch (e) {
+      _snack(e.firstErrorMessage);
+    } catch (_) {
+      _snack('Undangan belum dibatalkan. Coba lagi.');
+    }
+  }
+
+  /// Grup yang sedang dipilih, bila ada.
+  FamilyGroupDto? get _selectedGroup {
+    for (final group in _groups) {
+      if (group.id == _groupId) return group;
+    }
+    return null;
+  }
+
+  /// Aksi undang/batalkan hanya untuk admin; backend tetap memeriksa hak akses.
+  bool get _canInvite => _selectedGroup?.isGroupAdmin ?? false;
 
   Future<void> _respond(
     FamilyInvitationDto invitation, {
@@ -211,8 +313,13 @@ class _FamilyInvitePanelState extends State<FamilyInvitePanel> {
         _sectionTitle('ID SIGAP Saya'),
         _myIdCard(),
         const SizedBox(height: 16),
-        _sectionTitle('Undang dengan ID'),
-        _inviteCard(),
+        _sectionTitle('Grup keluarga'),
+        _groupCard(),
+        if (_canInvite) ...[
+          const SizedBox(height: 16),
+          _sectionTitle('Undang dengan ID'),
+          _inviteCard(),
+        ],
         if (_incoming.isNotEmpty) ...[
           const SizedBox(height: 16),
           _sectionTitle('Undangan masuk'),
@@ -280,6 +387,63 @@ class _FamilyInvitePanelState extends State<FamilyInvitePanel> {
           ],
         ),
       );
+
+  /// Pemilih grup bernama (bukan `groups.first` diam-diam) + aksi buat grup.
+  Widget _groupCard() {
+    final selected = _selectedGroup;
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_groups.isEmpty)
+            Text(
+              'Anda belum memiliki grup keluarga.',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12,
+                color: AppColors.textSlate,
+              ),
+            )
+          else ...[
+            DropdownButton<String>(
+              isExpanded: true,
+              value: _groupId,
+              items: [
+                for (final group in _groups)
+                  DropdownMenuItem(
+                    value: group.id,
+                    child: Text(
+                      group.isGroupAdmin
+                          ? '${group.name} (Anda admin)'
+                          : group.name,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value == null || value == _groupId) return;
+                setState(() => _groupId = value);
+                _load();
+              },
+            ),
+            if (selected != null && !selected.isGroupAdmin)
+              Text(
+                'Hanya admin grup yang dapat mengundang anggota.',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 11.5,
+                  color: AppColors.textSlate,
+                ),
+              ),
+          ],
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _createGroup,
+            icon: const Icon(Icons.group_add_rounded, size: 18),
+            label: const Text('Buat grup baru'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _myIdCard() {
     final id = _myId;
@@ -415,6 +579,12 @@ class _FamilyInvitePanelState extends State<FamilyInvitePanel> {
                 color: AppColors.textSlate,
               ),
             ),
+            if (_canInvite)
+              IconButton(
+                tooltip: 'Batalkan undangan',
+                onPressed: () => _cancelInvitation(invitation),
+                icon: const Icon(Icons.cancel_outlined, size: 20),
+              ),
           ],
         ),
       );
@@ -427,12 +597,22 @@ class _FamilyInvitePanelState extends State<FamilyInvitePanel> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    member.displayName,
+                    member.userId == _myId
+                        ? '${member.displayName} (Anda)'
+                        : member.displayName,
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 13,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
+                  if (member.isGroupAdmin)
+                    Text(
+                      'Admin grup',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11,
+                        color: AppColors.textSlate,
+                      ),
+                    ),
                   if (member.alias.isNotEmpty)
                     Text(
                       'Nama akun: ${member.fullName}',
@@ -453,11 +633,14 @@ class _FamilyInvitePanelState extends State<FamilyInvitePanel> {
                 ],
               ),
             ),
-            IconButton(
-              tooltip: 'Atur panggilan',
-              onPressed: () => _editAlias(member),
-              icon: const Icon(Icons.edit_note_rounded, size: 20),
-            ),
+            // Panggilan hanya untuk anggota lain; menamai diri sendiri tidak
+            // mengubah apa pun.
+            if (member.userId != _myId)
+              IconButton(
+                tooltip: 'Atur panggilan',
+                onPressed: () => _editAlias(member),
+                icon: const Icon(Icons.edit_note_rounded, size: 20),
+              ),
           ],
         ),
       );
