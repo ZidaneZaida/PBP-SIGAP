@@ -1,7 +1,9 @@
+from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.cache import cache
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
@@ -111,3 +113,57 @@ class AlertPermissionTest(TestCase):
         response = self.client.post("/api/officer/alerts/", self.payload, format="json")
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(response.json()["data"]["status"], "active")
+
+
+class AlertHistoryWindowTest(TestCase):
+    """Jendela riwayat `days` untuk tab Peringatan (target 30 hari)."""
+
+    def setUp(self):
+        self.client = APIClient()
+        now = timezone.now()
+        self.recent = self._alert("Gempa baru", now - timedelta(days=3))
+        self.old = self._alert("Gempa lama", now - timedelta(days=90))
+
+    def _alert(self, title, published_at):
+        return Alert.objects.create(
+            disaster_type=Alert.DisasterType.EARTHQUAKE,
+            title=title,
+            affected_area="Kota Padang",
+            published_at=published_at,
+            status=Alert.Status.EXPIRED,
+        )
+
+    def _titles(self, response):
+        return [item["title"] for item in response.json()["results"]]
+
+    def test_days_membatasi_riwayat(self):
+        response = self.client.get("/api/alerts/?status=all&days=30")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._titles(response), ["Gempa baru"])
+
+    def test_days_tidak_diberikan_mengembalikan_semua(self):
+        response = self.client.get("/api/alerts/?status=all")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Gempa lama", self._titles(response))
+
+    def test_days_tidak_valid_diabaikan(self):
+        for raw in ("abc", "0", "1000", "-5"):
+            response = self.client.get(f"/api/alerts/?status=all&days={raw}")
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("Gempa lama", self._titles(response), raw)
+
+    def test_riwayat_kosong_bukan_error(self):
+        response = self.client.get("/api/alerts/?status=all&days=1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["results"], [])
+
+    def test_hanya_peringatan_berstatus_masih_berlaku(self):
+        Alert.objects.create(
+            disaster_type=Alert.DisasterType.EARTHQUAKE,
+            title="Gempa aktif",
+            affected_area="Kota Padang",
+            published_at=timezone.now(),
+            status=Alert.Status.ACTIVE,
+        )
+        response = self.client.get("/api/alerts/?status=active")
+        self.assertEqual(self._titles(response), ["Gempa aktif"])

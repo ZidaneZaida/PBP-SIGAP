@@ -1,6 +1,7 @@
 """Endpoint peringatan bencana."""
 
 import logging
+from datetime import timedelta
 
 from django.utils import timezone
 from django.utils.dateparse import parse_date
@@ -27,6 +28,9 @@ class AlertListView(ListAPIView):
     permission_classes = [AllowAny]
     serializer_class = AlertListSerializer
 
+    # Batas jendela riwayat: cukup untuk 30 hari, mencegah query tanpa batas.
+    MAX_HISTORY_DAYS = 90
+
     def get_queryset(self):
         qs = Alert.objects.select_related("source")
         params = self.request.query_params
@@ -42,7 +46,20 @@ class AlertListView(ListAPIView):
         if raw := params.get("date_to"):
             if date := parse_date(raw):
                 qs = qs.filter(published_at__date__lte=date)
+        if raw := params.get("days"):
+            days = self._parse_days(raw)
+            if days:
+                qs = qs.filter(published_at__gte=timezone.now() - timedelta(days=days))
         return qs.order_by("-published_at")
+
+    def _parse_days(self, raw):
+        """`days` divalidasi ke rentang 1..MAX_HISTORY_DAYS; 0 berarti "abaikan"."""
+        try:
+            days = int(raw)
+        except (TypeError, ValueError):
+            return 0
+        return days if 1 <= days <= self.MAX_HISTORY_DAYS else 0
+
 
 
 class AlertLatestView(APIView):

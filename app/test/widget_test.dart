@@ -9,9 +9,19 @@ import 'package:sigap/features/map/presentation/screens/risk_map_screen.dart';
 import 'package:sigap/features/settings/presentation/screens/settings_screen.dart';
 import 'package:sigap/features/profile/presentation/screens/profile_screen.dart';
 
+import 'package:sigap/features/alerts/data/alert_repository.dart';
 import 'package:sigap/features/splash/presentation/screens/splash_screen.dart';
 import 'package:sigap/features/auth/presentation/screens/login_screen.dart';
 import 'package:sigap/features/auth/presentation/screens/register_screen.dart';
+
+/// Repository tiruan yang selalu gagal dimuat, tanpa menyentuh jaringan.
+///
+/// Dipakai untuk memastikan UI menampilkan "belum dapat diperbarui" dan
+/// tidak pernah mengklaim kondisi aman saat sumber tidak tersedia.
+class _UnavailableAlertRepository extends AlertRepository {
+  @override
+  Future<AlertFeed> fetchFeed() async => AlertFeed.unavailable;
+}
 
 void main() {
   testWidgets(
@@ -137,7 +147,11 @@ void main() {
   testWidgets(
     'PeringatanScreen / AlertsScreen loads with Sticky Header, TabBar, Dynamic State, and Buku Saku',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const MaterialApp(home: AlertsScreen()));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AlertsScreen(alertRepository: _UnavailableAlertRepository()),
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 100));
 
       // 1. ATURAN GLOBAL: Sticky Header & Bottom Navigation Bar (Tab Peringatan Aktif)
@@ -151,35 +165,22 @@ void main() {
       expect(find.text('🚨 Info Bencana'), findsOneWidget);
       expect(find.text('📖 Buku Saku'), findsOneWidget);
 
-      // 3. TAB 1: KONDISI AMAN (Default Empty State)
-      expect(find.text('Kondisi Aman Terkendali'), findsOneWidget);
+      // 3. TAB 1: SUMBER GAGAL -> harus "belum dapat diperbarui", BUKAN "aman".
+      //    Repository tiruan mengembalikan AlertFeed.unavailable agar test tidak
+      //    bergantung pada jaringan.
       expect(
-        find.text(
-          'Saat ini tidak ada peringatan bencana aktif dari BMKG di Kota Padang.',
-        ),
+        find.text('Status peringatan belum dapat diperbarui'),
         findsOneWidget,
       );
-      expect(find.byIcon(Icons.check_circle_rounded), findsWidgets);
+      expect(find.text('Riwayat 30 Hari Terakhir'), findsOneWidget);
+      expect(find.text('Riwayat tidak dapat dimuat.'), findsOneWidget);
+      expect(find.text('Kondisi Aman Terkendali'), findsNothing);
 
-      // 4. TAB 1: UJI KONDISI DARURAT (Switch via Pill Toggle)
-      await tester.tap(find.text('Mode: Aman'));
+      // 4. TAB 1: TOMBOL SIMULASI tetap memindahkan mode darurat/aman,
+      //    tetapi kartu peringatan TIDAK lagi berisi gempa statis.
+      await tester.tap(find.text('Simulasikan Peringatan Darurat'));
       await tester.pump(const Duration(milliseconds: 200));
-
-      // Verifikasi Kartu Darurat
-      expect(find.text('AWAS'), findsOneWidget);
-      expect(find.text('Baru saja'), findsOneWidget);
-      expect(find.text('Gempa Bumi M 6.0'), findsOneWidget);
-      expect(
-        find.text('Kedalaman 10 km • Jarak dari lokasi Anda: 14 km'),
-        findsOneWidget,
-      );
-      expect(find.text('🚨 BERPOTENSI TSUNAMI'), findsOneWidget);
-      expect(find.text('Sumber: BMKG'), findsOneWidget);
-      expect(find.text('Bacakan Arahan'), findsWidgets);
-
-      // Uji Tombol 🔊 "Bacakan Arahan"
-      await tester.tap(find.text('Bacakan Arahan').first);
-      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Gempa Bumi M 6.0'), findsNothing);
 
       // 5. TAB 2: UJI BUKU SAKU (Offline Guide & BukuSakuSheet TTS Modal)
       await tester.tap(find.text('📖 Buku Saku'));

@@ -353,7 +353,12 @@ Satu request untuk layar utama. Field yang datanya kosong dikirim `null` — fro
 | `status` | `active` | `active`, `expired`, `cancelled`, `all` |
 | `disaster_type` | – | `earthquake`, `tsunami`, `flood`, `landslide`, `extreme_weather` |
 | `date_from` / `date_to` | – | ISO date, filter `published_at` |
+| `days` | – | Jendela terakhir N hari (`published_at >= now - N hari`). Rentang valid **1–90**; nilai di luar itu atau non-angka **diabaikan** (tidak memfilter) |
 | `page` / `page_size` | 1 / 10 | Maks 30 |
+
+**Catatan pemakaian di aplikasi:** tab Peringatan memakai dua panggilan —
+`?status=active` untuk peringatan yang berlaku dan
+`?status=all&days=30` untuk riwayat 30 hari. Tidak ada endpoint tambahan.
 
 **Response 200 (paginated):**
 ```json

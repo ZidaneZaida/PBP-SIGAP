@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
+import 'package:sigap/features/alerts/data/alert_repository.dart';
 import 'package:sigap/features/dashboard/presentation/screens/home_screen.dart';
 import 'package:sigap/features/family/presentation/screens/keluarga_screen.dart';
 import 'package:sigap/features/map/presentation/screens/peta_screen.dart';
@@ -26,6 +27,10 @@ class PeringatanScreen extends StatefulWidget {
   final bool initialEmergencyState;
   final bool embedded;
 
+  /// Sumber data peringatan. Null berarti memakai `AlertRepository.instance`;
+  /// dapat diisi tiruan saat pengujian widget.
+  final AlertRepository? alertRepository;
+
   const PeringatanScreen({
     super.key,
     this.onNavigateToDashboard,
@@ -34,13 +39,14 @@ class PeringatanScreen extends StatefulWidget {
     this.onTabSelected,
     this.initialEmergencyState = false,
     this.embedded = false,
+    this.alertRepository,
   });
 
   @override
   State<PeringatanScreen> createState() => _PeringatanScreenState();
 }
 
-class _PeringatanScreenState extends State<PeringatanScreen> with SingleTickerProviderStateMixin {
+class _PeringatanScreenState extends State<PeringatanScreen> {
   final int _activeBottomNavIndex = 1; // 1: Peringatan (Aktif)
 
   // Tab Melintang: 0 = "🚨 Info Bencana", 1 = "📖 Buku Saku"
@@ -49,33 +55,46 @@ class _PeringatanScreenState extends State<PeringatanScreen> with SingleTickerPr
   // Dynamic State: Kondisi Aman vs Kondisi Darurat
   late bool _isEmergency;
 
-  // Status TTS
-  bool _isSpeakingTts = false;
-  Timer? _ttsTimer;
+  // Status TTS sudah tidak dipakai: kartu peringatan kini berasal dari server,
+  // bukan animasi statis.
 
-  // Animasi pulsing untuk kartu darurat
-  late AnimationController _pulseController;
-  late Animation<double> _pulseAnimation;
+  /// Sumber data peringatan; bisa diganti saat pengujian widget.
+  late final AlertRepository _alertRepository;
+
+  /// Hasil pemuatan peringatan; null selama belum selesai dimuat.
+  AlertFeed? _alertFeed;
+  bool _isLoadingAlerts = true;
+  bool _showHistory = true;
 
   @override
   void initState() {
     super.initState();
+    _alertRepository = widget.alertRepository ?? AlertRepository.instance;
     _isEmergency = widget.initialEmergencyState;
+    _loadAlerts();
+  }
 
-    _pulseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1000),
-    )..repeat(reverse: true);
-
-    _pulseAnimation = Tween<double>(begin: 0.95, end: 1.05).animate(
-      CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
-    );
+  /// Memuat peringatan aktif + riwayat 30 hari dari server.
+  ///
+  /// Kegagalan jaringan tidak dikosongkan: [_alertFeed] tetap
+  /// `available == false` agar UI menampilkan "belum dapat diperbarui",
+  /// bukan "kondisi aman".
+  Future<void> _loadAlerts() async {
+    if (mounted) {
+      setState(() {
+        _isLoadingAlerts = true;
+      });
+    }
+    final feed = await _alertRepository.fetchFeed();
+    if (!mounted) return;
+    setState(() {
+      _alertFeed = feed;
+      _isLoadingAlerts = false;
+    });
   }
 
   @override
   void dispose() {
-    _ttsTimer?.cancel();
-    _pulseController.dispose();
     super.dispose();
   }
 
@@ -83,10 +102,6 @@ class _PeringatanScreenState extends State<PeringatanScreen> with SingleTickerPr
     HapticFeedback.mediumImpact();
     setState(() {
       _isEmergency = !_isEmergency;
-      if (!_isEmergency) {
-        _isSpeakingTts = false;
-        _ttsTimer?.cancel();
-      }
     });
 
     ScaffoldMessenger.of(context).clearSnackBars();
@@ -101,47 +116,6 @@ class _PeringatanScreenState extends State<PeringatanScreen> with SingleTickerPr
         backgroundColor: _isEmergency ? const Color(0xFFDC2626) : const Color(0xFF15803D),
         duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
-  void _speakAlert({required String title, required String instruction}) {
-    HapticFeedback.heavyImpact();
-    setState(() {
-      _isSpeakingTts = true;
-    });
-
-    _ttsTimer?.cancel();
-    _ttsTimer = Timer(const Duration(seconds: 5), () {
-      if (mounted) {
-        setState(() {
-          _isSpeakingTts = false;
-        });
-      }
-    });
-
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: const Color(0xFF991B1B),
-        content: Row(
-          children: [
-            const Icon(Icons.volume_up_rounded, color: Colors.white, size: 24),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                '🔊 "Membacakan Arahan BMKG: $title. $instruction Segera evakuasi ke tempat tinggi!"',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        ),
-        duration: const Duration(seconds: 5),
       ),
     );
   }
@@ -441,136 +415,32 @@ class _PeringatanScreenState extends State<PeringatanScreen> with SingleTickerPr
   // Responsif 2 Kondisi: Kondisi Aman vs Kondisi Darurat
   // ==========================================
   Widget _buildInfoBencanaBody() {
-    return _isEmergency
-        ? _buildKondisiDaruratList()
-        : _buildKondisiAmanEmptyState();
+    if (_isLoadingAlerts) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return _buildActualAlertBody();
   }
 
-  // 1A. KONDISI AMAN (Empty State):
-  // Ilustrasi centang hijau menenangkan, teks tebal "Kondisi Aman Terkendali",
-  // dan sub-teks "Saat ini tidak ada peringatan bencana aktif dari BMKG di Kota Padang."
-  Widget _buildKondisiAmanEmptyState() {
+  /// Isi tab Info Bencana: peringatan aktif + riwayat 30 hari dari server.
+  Widget _buildActualAlertBody() {
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 30),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _buildCurrentAlertSection(),
+          const SizedBox(height: 14),
+          _buildHistorySectionHeader(),
+          if (_showHistory) _buildHistoryList(),
           const SizedBox(height: 20),
-
-          // Ikon Centang Hijau Menenangkan
-          Container(
-            width: 100,
-            height: 100,
-            decoration: BoxDecoration(
-              color: const Color(0xFFD1FAE5), // Hijau Lembut
-              shape: BoxShape.circle,
-              border: Border.all(color: const Color(0xFFA7F3D0), width: 3),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.18),
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: const Center(
-              child: Icon(
-                Icons.check_circle_rounded,
-                color: Color(0xFF059669),
-                size: 58,
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 24),
-
-          // Teks Tebal: "Kondisi Aman Terkendali"
-          Text(
-            'Kondisi Aman Terkendali',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 20,
-              fontWeight: FontWeight.w900,
-              color: AppColors.primaryDarkest,
-            ),
-          ),
-
-          const SizedBox(height: 10),
-
-          // Sub-teks Wajib: "Saat ini tidak ada peringatan bencana aktif dari BMKG di Kota Padang."
-          Text(
-            'Saat ini tidak ada peringatan bencana aktif dari BMKG di Kota Padang.',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 14,
-              color: AppColors.textSlate,
-              height: 1.45,
-            ),
-          ),
-
-          const SizedBox(height: 32),
-
-          // Info Kartu Sensor & Pemantauan BMKG Padang
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.borderLight),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.03),
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.sensors_rounded, color: AppColors.primary, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Sensor Seismik Padang: Aktif & Normal',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primaryDarkest,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Icon(Icons.update_rounded, color: AppColors.textSlate, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Terakhir diperiksa: Baru saja • BMKG Minangkabau',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12,
-                          color: AppColors.textSlate,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 24),
-
-          // Tombol Uji Coba Mode Darurat
           OutlinedButton.icon(
             onPressed: _toggleEmergencyMode,
-            icon: const Icon(Icons.warning_amber_rounded, size: 18, color: Color(0xFFDC2626)),
+            icon: const Icon(
+              Icons.warning_amber_rounded,
+              size: 18,
+              color: Color(0xFFDC2626),
+            ),
             label: Text(
               'Simulasikan Peringatan Darurat',
               style: GoogleFonts.plusJakartaSans(
@@ -582,7 +452,9 @@ class _PeringatanScreenState extends State<PeringatanScreen> with SingleTickerPr
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               side: const BorderSide(color: Color(0xFFEF4444), width: 1.2),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
               backgroundColor: const Color(0xFFFEF2F2),
             ),
           ),
@@ -591,325 +463,308 @@ class _PeringatanScreenState extends State<PeringatanScreen> with SingleTickerPr
     );
   }
 
-  // 1B. KONDISI DARURAT: Daftar Kartu (Card) Peringatan yang Bisa di-scroll ke Bawah
-  Widget _buildKondisiDaruratList() {
-    return ListView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-      children: [
-        // ==========================================
-        // KARTU DARURAT UTAMA (Gempa Megathrust M 6.0)
-        // ==========================================
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFEF2F2), // Merah Pudar
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFEF4444), width: 2),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFFEF4444).withValues(alpha: 0.22),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Baris Atas: Badge Tingkat Bahaya (Merah = AWAS) & Waktu Relatif ("Baru saja")
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  ScaleTransition(
-                    scale: _pulseAnimation,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFDC2626), // Merah = AWAS
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFDC2626).withValues(alpha: 0.35),
-                            blurRadius: 6,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.warning_rounded, color: Colors.white, size: 14),
-                          const SizedBox(width: 5),
-                          Text(
-                            'AWAS',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              color: Colors.white,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // Waktu Relatif: "Baru saja"
-                  Row(
-                    children: [
-                      const Icon(Icons.access_time_filled_rounded, size: 14, color: Color(0xFF991B1B)),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Baru saja',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF991B1B),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 12),
-
-              // Bagian Tengah: Judul Tegas "Gempa Bumi M 6.0"
-              Text(
-                'Gempa Bumi M 6.0',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  color: const Color(0xFF991B1B),
-                  height: 1.2,
-                ),
-              ),
-
-              const SizedBox(height: 4),
-
-              // Teks Tipis: "Kedalaman 10 km • Jarak dari lokasi Anda: 14 km"
-              Text(
-                'Kedalaman 10 km • Jarak dari lokasi Anda: 14 km',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFFB91C1C),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              // WAJIB ADA: Badge Penanda Tsunami yang Mencolok "🚨 BERPOTENSI TSUNAMI"
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDC2626), // Merah Mencolok
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFFDC2626).withValues(alpha: 0.35),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Center(
-                  child: Text(
-                    '🚨 BERPOTENSI TSUNAMI',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.white,
-                      letterSpacing: 0.6,
-                    ),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              // Arahan Singkat Evakuasi
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.only(top: 5, right: 6),
-                    child: Icon(Icons.circle, size: 5, color: Color(0xFF991B1B)),
-                  ),
-                  Expanded(
-                    child: Text(
-                      'Segera evakuasi mandiri ke Gedung TES terdekat atau Zona Hijau (>15 mdpl).',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF7F1D1D),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 14),
-              const Divider(height: 1, color: Color(0xFFFCA5A5)),
-              const SizedBox(height: 12),
-
-              // Baris Bawah (Footer): Teks "Sumber: BMKG" & Tombol Ikon 🔊 "Bacakan Arahan"
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // Kiri: Teks "Sumber: BMKG"
-                  Text(
-                    'Sumber: BMKG',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: const Color(0xFF7F1D1D),
-                    ),
-                  ),
-
-                  // Kanan: Tombol Ikon 🔊 "Bacakan Arahan" (Warna Kontras agar Mudah Dipencet)
-                  ElevatedButton.icon(
-                    onPressed: () => _speakAlert(
-                      title: 'Gempa Bumi Magnitudo 6.0',
-                      instruction: 'Berpotensi Tsunami. Jauhi wilayah pesisir pantai Padang.',
-                    ),
-                    icon: Icon(
-                      _isSpeakingTts ? Icons.volume_up_rounded : Icons.campaign_rounded,
-                      color: Colors.white,
-                      size: 18,
-                    ),
-                    label: Text(
-                      'Bacakan Arahan',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF991B1B), // Merah Gelap Kontras
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      elevation: 3,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+  /// Bagian atas: peringatan yang masih berlaku.
+  ///
+  /// Tiga kondisi dibedakan tegas:
+  /// 1. Sumber gagal -> "belum dapat diperbarui" (bukan "aman").
+  /// 2. Sumber OK, daftar kosong -> "tidak ada peringatan aktif".
+  /// 3. Ada peringatan -> kartu peringatan.
+  Widget _buildCurrentAlertSection() {
+    final feed = _alertFeed;
+    if (feed == null || !feed.available) {
+      return _buildStatusBox(
+        icon: Icons.cloud_off_rounded,
+        accent: const Color(0xFFB45309),
+        title: 'Status peringatan belum dapat diperbarui',
+        message:
+            'Server peringatan tidak dapat dihubungi. Ini bukan berarti kondisi aman. '
+            'Riwayat yang tersimpan tetap ditampilkan di bawah.',
+        action: TextButton.icon(
+          onPressed: _loadAlerts,
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: Text(
+            'Coba lagi',
+            style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w800),
           ),
         ),
+      );
+    }
 
-        const SizedBox(height: 14),
+    if (feed.active.isEmpty) {
+      return _buildStatusBox(
+        icon: Icons.check_circle_rounded,
+        accent: const Color(0xFF059669),
+        title: 'Tidak ada peringatan aktif yang tercatat',
+        message:
+            'Sumber peringatan (${_sourceLabel(feed)}) berhasil diperiksa dan tidak '
+            'ada peringatan bencana yang berlaku di Kota Padang saat ini.',
+      );
+    }
 
-        // ==========================================
-        // KARTU PERINGATAN KEDUA (Banjir Sungai Batang Arau)
-        // ==========================================
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFFBBF24), width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.04),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF59E0B), // Kuning = WASPADA
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      'WASPADA',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '25 menit lalu',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSlate,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Banjir Luapan Batang Arau',
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Icon(
+              Icons.warning_amber_rounded,
+              color: Color(0xFFDC2626),
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Peringatan Aktif',
                 style: GoogleFonts.plusJakartaSans(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
                   color: AppColors.primaryDarkest,
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Tinggi Muka Air (TMA) meningkat 180 cm akibat hujan hulu Bukit Barisan.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 12.5,
-                  color: AppColors.textSlate,
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Divider(height: 1, color: AppColors.borderLight),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Sumber: BPBD Padang',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primaryDark,
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => _speakAlert(
-                      title: 'Waspada Banjir Sungai Batang Arau',
-                      instruction: 'Tinggi muka air meningkat. Amankan barang berharga ke tempat tinggi.',
-                    ),
-                    icon: const Icon(Icons.volume_up_outlined, size: 16, color: AppColors.primaryDark),
-                    label: Text(
-                      'Bacakan Arahan',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primaryDark,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
-
-        const SizedBox(height: 20),
+        const SizedBox(height: 8),
+        ...feed.active.map(_buildAlertCard),
       ],
     );
   }
 
-  // ==========================================
+  /// Judul bagian riwayat + jumlah kejadian.
+  Widget _buildHistorySectionHeader() {
+    final feed = _alertFeed;
+    final count = (feed != null && feed.available) ? feed.history.length : 0;
+    final label = count > 0
+        ? 'Riwayat ${AlertRepository.historyDays} Hari Terakhir ($count)'
+        : 'Riwayat ${AlertRepository.historyDays} Hari Terakhir';
+
+    return Row(
+      children: [
+        const Icon(Icons.history_rounded, color: AppColors.primary, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            label,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+              color: AppColors.primaryDarkest,
+            ),
+          ),
+        ),
+        IconButton(
+          onPressed: () => setState(() => _showHistory = !_showHistory),
+          icon: Icon(
+            _showHistory ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+            color: AppColors.primary,
+          ),
+          tooltip: _showHistory ? 'Sembunyikan riwayat' : 'Tampilkan riwayat',
+        ),
+      ],
+    );
+  }
+
+  /// Daftar riwayat. Kosong dibedakan dari gagal dimuat.
+  Widget _buildHistoryList() {
+    final feed = _alertFeed;
+    if (feed == null || !feed.available) {
+      return Text(
+        'Riwayat tidak dapat dimuat.',
+        style: GoogleFonts.plusJakartaSans(
+          fontSize: 12.5,
+          color: AppColors.textSlate,
+        ),
+      );
+    }
+    if (feed.history.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.borderLight),
+        ),
+        child: Text(
+          'Belum ada kejadian yang tercatat dalam '
+          '${AlertRepository.historyDays} hari terakhir.',
+          style: GoogleFonts.plusJakartaSans(
+            fontSize: 12.5,
+            color: AppColors.textSlate,
+            height: 1.4,
+          ),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: feed.history.map(_buildHistoryTile).toList(),
+    );
+  }
+
+  /// Nama sumber yang benar-benar dipakai server, ditampilkan apa adanya.
+  String _sourceLabel(AlertFeed feed) {
+    final names = feed.history
+        .map((item) => item.sourceName)
+        .whereType<String>()
+        .where((name) => name.isNotEmpty)
+        .toSet();
+    return names.isEmpty ? 'sumber resmi' : names.join(', ');
+  }
+
+  /// Kartu satu peringatan aktif. Waktu kejadian dan sumber ditulis eksplisit
+  /// agar tidak dibaca sebagai "bencana sedang berlangsung".
+  Widget _buildAlertCard(AlertItem item) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFEF4444), width: 1.6),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            item.title,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: const Color(0xFF7F1D1D),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            [
+              item.affectedArea,
+              if (item.magnitudeLabel.isNotEmpty) item.magnitudeLabel,
+              if (item.sourceName != null) item.sourceName!,
+            ].join(' • '),
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11.5,
+              color: const Color(0xFF991B1B),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Kejadian: ${_formatWaktu(item.publishedAt)}',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSlate,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Satu baris riwayat: judul, waktu, wilayah, magnitudo.
+  Widget _buildHistoryTile(AlertItem item) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            item.title,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.primaryDarkest,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            [
+              _formatWaktu(item.publishedAt),
+              item.affectedArea,
+              if (item.magnitudeLabel.isNotEmpty) item.magnitudeLabel,
+            ].join(' • '),
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11,
+              color: AppColors.textSlate,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Kotak status generik: kondisi terpantau / gagal memuat.
+  Widget _buildStatusBox({
+    required IconData icon,
+    required Color accent,
+    required String title,
+    required String message,
+    Widget? action,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: accent.withValues(alpha: 0.35), width: 1.4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: accent, size: 24),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.primaryDarkest,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            message,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 12.5,
+              color: AppColors.textSlate,
+              height: 1.45,
+            ),
+          ),
+          if (action != null) ...[
+            const SizedBox(height: 4),
+            Align(alignment: Alignment.centerLeft, child: action),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Format waktu lokal singkat, mis. "04 Des 2026 08:32 WIB".
+  String _formatWaktu(DateTime? waktu) {
+    if (waktu == null) return 'waktu tidak tersedia';
+    final local = waktu.toLocal();
+    const bulan = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+    ];
+    final jam = local.hour.toString().padLeft(2, '0');
+    final menit = local.minute.toString().padLeft(2, '0');
+    return '${local.day.toString().padLeft(2, '0')} ${bulan[local.month - 1]} '
+        '${local.year} $jam:$menit WIB';
+  }
+
   // ISI TAB 2: BUKU SAKU (Offline Guide)
   // 4 Panduan Edukasi Sederhana:
   // - Item 1: 🫨 Panduan Saat Gempa

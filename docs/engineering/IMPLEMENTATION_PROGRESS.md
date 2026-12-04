@@ -1,0 +1,167 @@
+# IMPLEMENTATION_PROGRESS — SIGAP
+
+**Baseline:** commit `6dc8491` · **Dibuat:** 4 Desember 2026
+**Rujukan:** `PROJECT_AUDIT.md`, `API_INTEGRATION_MATRIX.md`, `INTEGRATION_ROADMAP.md`, `QA_STRATEGY.md`
+
+> Dokumen ini adalah **satu-satunya** sumber kebenaran status. Dokumen lama
+> (`docs/implementation-progress.md`) **tidak** diwarisi: status lulus di sana tidak memiliki
+> bukti QA dan tidak dipakai lagi.
+
+---
+
+## Cara mengisi
+
+| Kolom | Isi |
+|---|---|
+| **Impl.** | `Not Started` · `In Progress` · `Implemented` |
+| **QA** | `Not Started` · `In Progress` · `QA Failed` · `QA Passed` · `Blocked` |
+| **Modul** | `Completed` hanya setelah semua checklist §Gate terpenuhi |
+| **Bukti** | Tautan file/screenshot/commit — **wajib** untuk `QA Passed` |
+
+Aturan: `Implemented` ≠ `QA Passed`. `QA Passed` tanpa bukti = tidak sah.
+
+---
+
+## Status per modul
+
+| Modul | Tahap | Impl. | QA | Blocker | Bukti | Diperbarui |
+|---|---|---|---|---|---|---|
+| Fondasi & dokumentasi | 0 | `Implemented` | `Not Started` | — | 6 dokumen `docs/engineering/` | 2026-12-04 |
+| Auth & sesi | 1 | `Not Started` | `Not Started` | — | — | — |
+| Alerts / BMKG | 2 | `Not Started` | `Not Started` | Keputusan produk SOS; #17 masih bypass | `test/alert_repository_test.dart`, `test/alert_e2e_test.dart` | 2026-12-04 |
+| Vision & verifikasi | 3 | `Not Started` | `Not Started` | Tahap 1 | — | — |
+| Peta & evakuasi | 3 | `Not Started` | `Not Started` | Tahap 1, fixture | — | — |
+| Keluarga | 4 | `Not Started` | `Not Started` | Tahap 1 | — | — |
+| Konten & profil | 5 | `Not Started` | `Not Started` | Tahap 1 | — | — |
+| Operasi petugas (OPS) | 2–5 | `Not Started` | `Blocked` | Konsumen belum ditetapkan | — | — |
+| Operasi editor (EDT) | 5 | `Not Started` | `Blocked` | Konsumen belum ditetapkan | — | — |
+| Staging & rilis | 6 | `Not Started` | `Not Started` | Tahap 1–5 | — | — |
+
+---
+
+## Checklist gate per modul
+
+Disalin dari `QA_STRATEGY.md` §8. Isi saat modul diselesaikan.
+
+### Auth & sesi (Tahap 1)
+
+- [ ] Endpoint terintegrasi: #1, #2, #3, #4, #7, #8, #9
+- [ ] Contract sesuai (termasuk `password_confirm`)
+- [ ] Unit test lulus
+- [ ] Integration test lulus
+- [ ] API test lulus
+- [ ] Frontend integration test lulus
+- [ ] E2E Auth (4 skenario) lulus
+- [ ] Security: token, 401/403, ganti akun
+- [ ] Regression Vision/Peta/Evakuasi lulus
+- [ ] Tidak ada bug Critical/High terbuka
+- [ ] Dokumentasi diperbarui
+
+### Alerts / BMKG (Tahap 2)
+
+- [x] #16 `alerts/` terintegrasi: tab Peringatan memuat peringatan aktif + riwayat 30 hari
+- [ ] Endpoint terintegrasi: #17, #18
+- [ ] Tidak ada gempa fiktif tampil sebagai aktual (kartu statis & `fallbackPadang` masih ada)
+- [x] "Tidak ada alert" ≠ "gagal memuat" (UI membedakan 3 kondisi)
+- [ ] Tidak ada klaim SOS/SMS/petugas tanpa mekanisme nyata
+- [ ] E2E Alerts (4 skenario) lulus — baru 2 dari 4 (aktif + 30 hari)
+- [ ] Regression auth lulus
+- [x] Dokumentasi diperbarui (`api-documentation.md` §4)
+
+### Vision & verifikasi (Tahap 3)
+
+- [ ] Endpoint terintegrasi: #24–29
+- [ ] Idempotensi retry terbukti dari Flutter
+- [ ] Isolasi antar-akun terbukti
+- [ ] Heatmap hanya dari laporan terverifikasi
+- [ ] Konkurensi verifikasi dianalisis
+- [ ] E2E Vision (6 skenario) lulus
+- [ ] Regression auth/alerts lulus
+- [ ] Dokumentasi diperbarui
+
+### Peta & evakuasi (Tahap 3)
+
+- [ ] Endpoint terintegrasi: #46, #47, #48
+- [ ] Kosong vs gagal dibedakan
+- [ ] Sumber shelter (server/fallback) dapat dibedakan
+- [ ] Regression rilis map lulus
+- [ ] Dokumentasi diperbarui
+
+### Keluarga (Tahap 4)
+
+- [ ] Endpoint terintegrasi: #30–42
+- [ ] Tidak ada data mock tersisa
+- [ ] IDOR & nonanggota terbukti ditolak
+- [ ] Atomicity approve/transfer/leave dianalisis
+- [ ] E2E Family (5 skenario) lulus
+- [ ] Regression auth lulus
+- [ ] Dokumentasi diperbarui
+
+### Konten & profil (Tahap 5)
+
+- [ ] Endpoint terintegrasi: #11–15, #22, #23, #43–45, #53, #54
+- [ ] Semua hardcoded dihapus dari layar produksi
+- [ ] `BE-C1` (400 pada `UploadPhotoView`) diperbaiki
+- [ ] Validasi upload (MIME, ukuran) terbukti
+- [ ] E2E Konten/Profil (4 skenario) lulus
+- [ ] Regression keluarga/vision lulus
+- [ ] Dokumentasi diperbarui
+
+### Operasi petugas (OPS)
+
+- [ ] Konsumen ditetapkan pemilik produk
+- [ ] Otorisasi lintas-role terbukti (403 untuk citizen)
+- [ ] Rate limit terpisah dipertimbangkan
+- [ ] `AuditLog` tercatat untuk aksi sensitif
+- [ ] Dokumentasi diperbarui
+
+### Operasi editor (EDT)
+
+- [ ] Konsumen ditetapkan pemilik produk
+- [ ] Otorisasi lintas-role terbukti
+- [ ] Dokumentasi diperbarui
+
+### Staging & rilis (Tahap 6)
+
+- [ ] Penyebab 500 Vercel teridentifikasi & diperbaiki
+- [ ] Staging terisolasi terbukti
+- [ ] Regression penuh lulus
+- [ ] Uji perangkat fisik (kamera, BLE, izin, mode pesawat) lulus
+- [ ] Uji konkurensi PostgreSQL lulus
+- [ ] Security staging lulus
+- [ ] Rollback terdokumentasi
+- [ ] Rilis disetujui pemilik modul + QA
+
+---
+
+## Log keputusan
+
+| Tanggal | Keputusan | Alasan |
+|---|---|---|
+| 2026-12-04 | Status lama di `docs/implementation-progress.md` tidak diwarisi | Tidak ada bukti QA; standar baru mewajibkan bukti |
+| 2026-12-04 | `Implemented` dipisah dari `QA Passed` | Mencegah klaim selesai tanpa pengujian |
+| 2026-12-04 | Fixture QA wajib sintetis | Menghindari memverifikasi data operasional nyata hanya agar UI terisi |
+| 2026-12-04 | Smoke produksi dibatasi read-only | Mencegah data uji masuk DB produksi |
+
+---
+
+## Blocker terbuka
+
+| ID | Blocker | Menunggu | Modul terdampak |
+|---|---|---|---|
+| BLK-01 | Keputusan produk: SOS dispatch nyata atau suar lokal | Pemilik produk | Alerts/SOS, Beranda |
+| BLK-02 | Konsumen operasi `officer/*` belum ditetapkan | Pemilik produk | Vision, Alerts, Map (OPS) |
+| BLK-03 | Konsumen operasi `editor/*` belum ditetapkan | Pemilik produk | News (EDT) |
+| BLK-04 | Kewenangan verifikasi kontak & shelter operasional | Pemilik produk / BPBD | Guides, Map |
+| BLK-05 | Backend Vercel 500 | Teknis | Staging & rilis |
+
+---
+
+## Bug yang tercatat
+
+Belum ada bug yang dicatat melalui proses QA formal. Temuan audit (TD-01 … TD-15, SEC-01 …
+SEC-12) tercatat di `PROJECT_AUDIT.md` dan akan dipindahkan ke tabel ini saat mulai dikerjakan.
+
+| ID | Modul | Severity | Ringkasan | Status |
+|---|---|---|---|---|
+| — | — | — | — | — |

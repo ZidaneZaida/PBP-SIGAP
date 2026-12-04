@@ -80,7 +80,7 @@ else
 fi
 
 LOGIN_CODE="$(request POST /api/auth/login/ "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}")"
-ACCESS="$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print((d.get("data") or {}).get("access",""))' "$TMP_BODY" 2>/dev/null || echo "")"
+ACCESS="$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(((d.get("data") or {}).get("tokens") or {}).get("access",""))' "$TMP_BODY" 2>/dev/null || echo "")"
 if [[ -n "$ACCESS" ]]; then
   pass "POST /api/auth/login/ -> token diterima"
 else
