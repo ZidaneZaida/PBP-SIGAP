@@ -192,6 +192,24 @@ class ApiClient {
     });
   }
 
+  /// Request PUT (dipakai untuk operasi idempoten seperti menyimpan alias).
+  Future<dynamic> put(
+    String path, {
+    Map<String, dynamic>? body,
+    bool requiresAuth = true,
+  }) async {
+    return _wrapNetworkCall(() async {
+      final uri = _buildUri(path);
+      final headers = await _headers(requiresAuth: requiresAuth);
+      final response = await _client.put(
+        uri,
+        headers: headers,
+        body: body != null ? jsonEncode(body) : null,
+      );
+      return _processResponse(response);
+    });
+  }
+
   /// Request DELETE
   Future<dynamic> delete(
     String path, {

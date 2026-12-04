@@ -33,6 +33,21 @@ class ApiConfig {
   // Family endpoints
   static const String familyGroups = '/api/family/groups/';
   static const String familyJoin = '/api/family/join/';
+  static const String familyInvitations = '/api/family/invitations/';
+
+  /// Undangan berbasis ID SIGAP (admin grup mengundang satu akun).
+  static String familyGroupMembers(String groupId) =>
+      '/api/family/groups/$groupId/members/';
+  static String familyGroupInvitations(String groupId) =>
+      '/api/family/groups/$groupId/invitations/';
+  static String familyInvitationCancel(String groupId, String invitationId) =>
+      '/api/family/groups/$groupId/invitations/$invitationId/';
+  static String familyInvitationRespond(String invitationId) =>
+      '/api/family/invitations/$invitationId/respond/';
+
+  /// Alias pribadi: bagaimana pemanggil memanggil anggota lain.
+  static String familyMemberAlias(String groupId, String userId) =>
+      '/api/family/groups/$groupId/alias/$userId/';
 
   // SIGAP-Vision / Damage Assessment endpoints (Revisi Zidan v2.1-Finalized)
   static const String damageReports = '/api/damage-reports/';

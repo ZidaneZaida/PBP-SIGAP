@@ -262,7 +262,7 @@ void main() {
       expect(find.text('Gedung TES UNP'), findsWidgets);
       expect(find.text('400 meter'), findsOneWidget);
       expect(find.text('5 mnt jalan kaki'), findsOneWidget);
-      expect(find.text('Mulai Rute Evakuasi (Jalan Kaki)'), findsOneWidget);
+      expect(find.text('Tampilkan Garis Bantu Arah'), findsOneWidget);
 
       // 4. Uji Tap Filter Chip [🌊 Zona Tsunami]
       await tester.ensureVisible(find.text('🌊 Zona Tsunami'));
@@ -270,10 +270,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       // 5. Uji Tap Tombol "Mulai Rute Evakuasi (Jalan Kaki)"
-      await tester.ensureVisible(find.text('Mulai Rute Evakuasi (Jalan Kaki)'));
-      await tester.tap(find.text('Mulai Rute Evakuasi (Jalan Kaki)'));
+      await tester.ensureVisible(find.text('Tampilkan Garis Bantu Arah'));
+      await tester.tap(find.text('Tampilkan Garis Bantu Arah'));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('PANDUAN RUTE JALAN KAKI AKTIF'), findsOneWidget);
+      expect(find.text('PANDUAN GARIS BANTU ARAH (BUKAN RUTE AMAN)'), findsOneWidget);
     },
   );
 
@@ -305,7 +305,7 @@ void main() {
       expect(find.text('Besar'), findsOneWidget);
       expect(find.text('Sangat Besar'), findsOneWidget);
       expect(find.text('Prioritas Pendamping Evakuasi'), findsOneWidget);
-      expect(find.text('Asisten Suara Otomatis'), findsOneWidget);
+      expect(find.text('Asisten Suara (belum aktif)'), findsOneWidget);
 
       // Uji Auto-Save pada Segmented Button "Besar"
       await tester.tap(find.text('Besar'));
@@ -404,7 +404,7 @@ void main() {
 
       // 2b. Banner Edukasi & Titik Kumpul (Mode Aman)
       expect(
-        find.text('Titik Kumpul Terdekat: Gedung TES UNP (400m)'),
+        find.text('Lokasi evakuasi & rumah sakit dapat dilihat di Peta Siaga.'),
         findsOneWidget,
       );
       expect(
@@ -533,7 +533,7 @@ void main() {
       await tester.tap(pingIcons.first);
       await tester.pump(const Duration(milliseconds: 200));
       expect(
-        find.textContaining('Sinyal Ping Terkirim ke Ibu'),
+        find.textContaining('Permintaan kabar dicatat di perangkat ini untuk Ibu'),
         findsOneWidget,
       );
 

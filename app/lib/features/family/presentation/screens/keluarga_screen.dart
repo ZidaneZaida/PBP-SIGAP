@@ -6,6 +6,7 @@ import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/features/alerts/presentation/screens/peringatan_screen.dart';
 import 'package:sigap/features/dashboard/presentation/screens/home_screen.dart';
 import 'package:sigap/features/map/presentation/screens/peta_screen.dart';
+import 'package:sigap/features/family/presentation/widgets/family_invite_panel.dart';
 import 'package:sigap/features/profile/presentation/screens/profile_screen.dart';
 import 'package:sigap/features/settings/presentation/screens/pengaturan_screen.dart';
 
@@ -431,12 +432,12 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
                 TextSpan(
                   style: GoogleFonts.plusJakartaSans(fontSize: 13, color: Colors.white),
                   children: [
-                    const TextSpan(text: '🔔 Sinyal Ping Terkirim ke '),
+                    const TextSpan(text: '🔔 Permintaan kabar dicatat di perangkat ini untuk '),
                     TextSpan(
                       text: member.name,
                       style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFFFCD34D)),
                     ),
-                    const TextSpan(text: '! Notifikasi getar prioritas dikirimkan ke ponselnya.'),
+                    const TextSpan(text: '. Belum ada notifikasi yang dikirim ke ponselnya.'),
                   ],
                 ),
               ),
@@ -757,12 +758,12 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
                 TextSpan(
                   style: GoogleFonts.plusJakartaSans(fontSize: 12.5, color: Colors.white),
                   children: [
-                    const TextSpan(text: 'Pesan terkirim ke '),
+                    const TextSpan(text: 'Pesan belum dikirim ke '),
                     TextSpan(
                       text: member.name,
                       style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF6EE7B7)),
                     ),
-                    TextSpan(text: ': "$message"'),
+                    TextSpan(text: '. Fitur pesan belum terhubung ke anggota lain: "$message"'),
                   ],
                 ),
               ),
@@ -952,7 +953,8 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
                               behavior: SnackBarBehavior.floating,
                               backgroundColor: AppColors.primaryDark,
                               content: Text(
-                                '✅ Undangan WhatsApp terkirim ke $name!',
+                                'Anggota belum ditambahkan. Undangan berbasis ID belum tersedia, '
+                                'jadi $name belum bisa bergabung.',
                                 style: GoogleFonts.plusJakartaSans(
                                   fontWeight: FontWeight.w700,
                                   color: Colors.white,
@@ -964,7 +966,7 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
                       },
                       icon: const Icon(Icons.share_rounded, color: Colors.white, size: 20),
                       label: Text(
-                        'Undang via WhatsApp',
+                        'Undang via WhatsApp (belum tersedia)',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 14.5,
                           fontWeight: FontWeight.w800,
@@ -1083,6 +1085,11 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
                     ],
                   ),
                   const SizedBox(height: 10),
+
+                  // 1b. PANEL UNDANGAN BERBASIS ID SIGAP (data server).
+                  const FamilyInvitePanel(),
+
+                  const SizedBox(height: 14),
 
                   // 2. DAFTAR ANGGOTA KELUARGA (Vertical List)
                   ..._familyMembers.map((member) => _buildFamilyCard(member)),

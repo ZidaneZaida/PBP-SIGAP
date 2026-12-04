@@ -682,6 +682,35 @@ Semua field opsional. `geojson` divalidasi dengan aturan yang sama.
 
 ## 7. Keluarga & Status Keselamatan
 
+### 7.1 Undangan berbasis ID SIGAP (MVP)
+
+Alur resmi penambahan anggota. **Mengetahui ID seseorang tidak cukup untuk
+memasukkannya ke keluarga** — penerima harus menerima undangan dari akunnya sendiri.
+`ID SIGAP` adalah `User.id` (UUID), bukan email atau nomor HP.
+
+| Method | Path | Akses | Keterangan |
+|---|---|---|---|
+| POST | `/api/family/groups/{group_id}/invitations/` | admin grup | Body `{"user_id": "<uuid>"}` → 201 `status: pending` |
+| GET | `/api/family/invitations/` | terautentikasi | `{incoming: [...], sent: [...]}` — hanya undangan yang belum dijawab |
+| POST | `/api/family/invitations/{id}/respond/` | **penerima saja** | Body `{"action": "accept" \| "decline"}` |
+| DELETE | `/api/family/groups/{group_id}/invitations/{id}/` | admin grup | Membatalkan undangan yang belum dijawab |
+| PUT | `/api/family/groups/{group_id}/alias/{user_id}/` | anggota grup | Body `{"alias": "Adik"}`; kosong = hapus alias |
+
+**Aturan yang ditegakkan server:**
+
+- Undangan ganda untuk (grup, akun) yang masih `pending` → `400`.
+- Mengundang diri sendiri → `400`; akun tak dikenal/nonaktif → `400` dengan pesan
+  yang tidak membocorkan keberadaan akun.
+- Menerima undangan membuat keanggotaan `active` **dalam satu transaksi**
+  (`select_for_update`), sehingga klik ganda menghasilkan satu keanggotaan.
+- Undangan kedaluwarsa (7 hari) → `400`, tidak membuat keanggotaan.
+- Menjawab undangan milik orang lain → `404`.
+
+**Alias bersifat pribadi dan per-pengamat.** `alias` hanya terlihat oleh pemiliknya;
+`GET .../members/` mengembalikan `alias` dan `display_name` sesuai alias milik
+pemanggil, sehingga Rani dapat memanggil Dika "Adik" sementara Dika memanggil
+Rani "Kakak". Alias tidak mengubah nama akun, status keselamatan, atau hak admin.
+
 ### `POST /api/family/groups/` 🔒
 
 ```json

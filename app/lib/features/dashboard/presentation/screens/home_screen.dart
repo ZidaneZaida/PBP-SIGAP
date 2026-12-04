@@ -240,7 +240,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'KIRIM SINYAL SOS',
+                'PANDUAN DARURAT (DATA BELUM TERKIRIM)',
                 style: GoogleFonts.plusJakartaSans(
                   fontWeight: FontWeight.w900,
                   fontSize: 18,
@@ -255,10 +255,22 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Lokasi GPS Anda akan dikirimkan langsung ke Pusat Pengendali Operasi (PUSDALOPS) BPBD Kota Padang & Tim SAR gabungan.',
+              'Lokasi perangkat Anda akan ditampilkan di layar ini agar mudah dibacakan '
+              'kepada petugas saat Anda menghubungi mereka.',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 13.5,
                 color: AppColors.textSlate,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Aplikasi ini TIDAK mengirim SOS ke BPBD, SAR, atau 112. Untuk meminta '
+              'pertolongan, hubungi nomor darurat di menu Darurat.',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF991B1B),
                 height: 1.4,
               ),
             ),
@@ -275,7 +287,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Koordinat: -0.9492, 100.3542 (Padang Barat)',
+                      'Koordinat perkiraan: -0.9492, 100.3542 (Padang Barat)',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
@@ -306,7 +318,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 SnackBar(
                   backgroundColor: const Color(0xFFDC2626),
                   content: Text(
-                    '🚨 SINYAL SOS TERKIRIM! Petugas BPBD & SAR sedang mengarahkan evakuasi ke titik Anda.',
+                    'Tidak ada sinyal yang dikirim. Aplikasi ini belum terhubung ke layanan '
+                    'darurat. Hubungi 112 atau nomor BPBD untuk meminta pertolongan.',
                     style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
                   ),
                   duration: const Duration(seconds: 4),
@@ -319,7 +332,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
             child: Text(
-              'KIRIM SEKARANG',
+              'SAYA MENGERTI',
               style: GoogleFonts.plusJakartaSans(
                 color: Colors.white,
                 fontWeight: FontWeight.w800,
@@ -346,7 +359,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Status Anda: "AMAN" telah tersimpan & dibagikan ke lingkaran keluarga!',
+                'Status "AMAN" hanya disimpan di perangkat ini. Belum dikirim ke keluarga '
+                'atau ke layanan darurat.',
                 style: GoogleFonts.plusJakartaSans(
                   fontWeight: FontWeight.w700,
                   fontSize: 13,
@@ -388,7 +402,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ],
           ),
           content: Text(
-            'Sirine audio dengan frekuensi tinggi aktif untuk memandu Tim Penyelamat dan warga sekitar menemukan posisi Anda.',
+            'Sirine berbunyi dari perangkat ini untuk menarik perhatian orang di sekitar. '
+            'Aplikasi tidak memberi tahu petugas dan tidak mengirim lokasi.',
             style: GoogleFonts.plusJakartaSans(fontSize: 13.5, color: AppColors.textSlate),
           ),
           actions: [
@@ -437,7 +452,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ),
             const SizedBox(height: 6),
             Text(
-              'Layanan bebas pulsa 24 jam untuk keadaan darurat bencana & medis.',
+              'Nomor kontak darurat. Untuk menghubungi, buka aplikasi telepon dan ketik '
+              'nomor di bawah — aplikasi ini tidak melakukan panggilan otomatis.',
               style: GoogleFonts.plusJakartaSans(fontSize: 13, color: AppColors.textSlate),
             ),
             const SizedBox(height: 18),
@@ -544,7 +560,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Permintaan kabar telah terkirim via notifikasi & SMS darurat ke Ayah & Adik!',
+                'Permintaan kabar belum dikirim. Fitur ini belum terhubung ke keluarga, '
+                'jadi tidak ada notifikasi atau SMS yang terkirim.',
                 style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 13),
               ),
             ),
@@ -1097,7 +1114,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Baris 1 (Lokasi Evakuasi): 📍 Titik Kumpul Terdekat: Gedung TES UNP (400m)
+          // Baris 1 (Lokasi Evakuasi): arahkan ke peta, bukan klaim jarak statis.
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -1105,7 +1122,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Titik Kumpul Terdekat: Gedung TES UNP (400m)',
+                  'Lokasi evakuasi & rumah sakit dapat dilihat di Peta Siaga.',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,

@@ -31,7 +31,8 @@ Aturan: `Implemented` ≠ `QA Passed`. `QA Passed` tanpa bukti = tidak sah.
 | Alerts / BMKG | 2 | `Not Started` | `Not Started` | Keputusan produk SOS; #17 masih bypass | `test/alert_repository_test.dart`, `test/alert_e2e_test.dart` | 2026-12-04 |
 | Vision & verifikasi | 3 | `Not Started` | `Not Started` | Tahap 1 | — | — |
 | Peta & evakuasi | 3 | `Not Started` | `Not Started` | Tahap 1, fixture | — | — |
-| Keluarga | 4 | `Not Started` | `Not Started` | Tahap 1 | — | — |
+| Keluarga | 4 | `In Progress` | `Not Started` | Undangan+alias belum ada UI E2E browser | 25 test backend, `test/family_repository_test.dart` | 2026-12-05 |
+| Beranda / Tindakan cepat | 3 | `In Progress` | `Not Started` | Tahap 2–3 belum dimulai | Teks klaim P0 diperbaiki | 2026-12-04 |
 | Konten & profil | 5 | `Not Started` | `Not Started` | Tahap 1 | — | — |
 | Operasi petugas (OPS) | 2–5 | `Not Started` | `Blocked` | Konsumen belum ditetapkan | — | — |
 | Operasi editor (EDT) | 5 | `Not Started` | `Blocked` | Konsumen belum ditetapkan | — | — |
@@ -89,13 +90,19 @@ Disalin dari `QA_STRATEGY.md` §8. Isi saat modul diselesaikan.
 
 ### Keluarga (Tahap 4)
 
-- [ ] Endpoint terintegrasi: #30–42
-- [ ] Tidak ada data mock tersisa
-- [ ] IDOR & nonanggota terbukti ditolak
-- [ ] Atomicity approve/transfer/leave dianalisis
-- [ ] E2E Family (5 skenario) lulus
-- [ ] Regression auth lulus
-- [ ] Dokumentasi diperbarui
+- [x] Model `FamilyInvitation` (undangan terarah) + `MemberAlias` (panggilan pribadi)
+- [x] Migrasi `family.0002` (aditif, tanpa data loss)
+- [x] API undangan: buat / inbox / terima / tolak / batalkan
+- [x] API alias: PUT per (grup, pemanggil, target)
+- [x] Terima undangan atomik (`select_for_update`) — klik ganda = 1 keanggotaan
+- [x] Isolasi per-pengamat: alias Rani tidak terlihat Dika (terbukti test + E2E)
+- [x] Panel Flutter `FamilyInvitePanel` + salin ID SIGAP
+- [ ] Hubungkan daftar anggota nyata di `keluarga_screen.dart` (masih mock)
+- [ ] Hapus alur "tambah keluarga via WhatsApp" yang menambah kartu lokal
+- [ ] Integrasi status keselamatan nyata (Saya Aman / Butuh bantuan)
+- [ ] `need_help_count` memakai status terbaru, bukan "pernah"
+- [ ] E2E browser dua sesi (belum dijalankan)
+- [x] Dokumentasi diperbarui (`api-documentation.md` §7.1)
 
 ### Konten & profil (Tahap 5)
 
@@ -141,7 +148,8 @@ Disalin dari `QA_STRATEGY.md` §8. Isi saat modul diselesaikan.
 | 2026-12-04 | Status lama di `docs/implementation-progress.md` tidak diwarisi | Tidak ada bukti QA; standar baru mewajibkan bukti |
 | 2026-12-04 | `Implemented` dipisah dari `QA Passed` | Mencegah klaim selesai tanpa pengujian |
 | 2026-12-04 | Fixture QA wajib sintetis | Menghindari memverifikasi data operasional nyata hanya agar UI terisi |
-| 2026-12-04 | Smoke produksi dibatasi read-only | Mencegah data uji masuk DB produksi |
+| 2026-12-04 | Klaim keselamatan UI diturunkan ke apa yang terbukti (Tahap 1 P0) | SOS/ping/pesan/rute/ETA/jarak statis adalah overclaim tanpa mekanisme di belakangnya |
+| 2026-12-04 | Alias keluarga bersifat per-pengamat, bukan label grup | "Adik"/"Ibu" ditentukan tiap anggota untuk dirinya sendiri, seperti menyimpan nama kontak; bukan penentuan identitas atau hak akses |
 
 ---
 

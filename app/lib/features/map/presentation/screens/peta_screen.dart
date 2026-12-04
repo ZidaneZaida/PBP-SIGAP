@@ -359,7 +359,8 @@ class _PetaScreenState extends State<PetaScreen>
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Rute Evakuasi Aktif: Ikuti jalur hijau menuju ${_selectedLocation.name} (${_selectedLocation.distance})',
+                'Garis bantu arah ke ${_selectedLocation.name} (${_selectedLocation.distance}). '
+                'Ini bukan rute jalan yang terverifikasi aman.',
                 style: GoogleFonts.plusJakartaSans(
                   fontWeight: FontWeight.w700,
                   fontSize: 12.5,
@@ -1003,7 +1004,9 @@ class _PetaScreenState extends State<PetaScreen>
             onPressed: () {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text('Menampilkan rute ke Titik Kumpul Keluarga...'),
+                  content: Text(
+                    'Titik kumpul keluarga belum tersedia. Fitur ini belum terhubung ke data.',
+                  ),
                 ),
               );
             },
@@ -1120,7 +1123,7 @@ class _PetaScreenState extends State<PetaScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'PANDUAN RUTE JALAN KAKI AKTIF',
+                    'PANDUAN GARIS BANTU ARAH (BUKAN RUTE AMAN)',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w900,
@@ -1388,19 +1391,19 @@ class _PetaScreenState extends State<PetaScreen>
             const SizedBox(height: 14),
 
             // TOMBOL UTAMA SANGAT BESAR & MENCOLOK:
-            // "Mulai Rute Evakuasi (Jalan Kaki)"
+            // "Tampilkan Garis Bantu Arah" (bukan rute aman terverifikasi).
             SizedBox(
               width: double.infinity,
               height: 52,
               child: ElevatedButton.icon(
                 onPressed: _startEvacuationRoute,
                 icon: const Icon(
-                  Icons.directions_walk_rounded,
+                  Icons.route_rounded,
                   color: Colors.white,
                   size: 24,
                 ),
                 label: Text(
-                  'Mulai Rute Evakuasi (Jalan Kaki)',
+                  'Tampilkan Garis Bantu Arah',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w900,

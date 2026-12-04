@@ -977,8 +977,9 @@ class _EvacuationGuideScreenState extends State<EvacuationGuideScreen> {
     final bool isCustom = _isUsingCustomSelection;
     final List<String> routeSteps = isCustom
         ? <String>[
-            'Menuju ${activeCandidate.point.name} (${formatEvacuationDistance(activeCandidate.distanceMeters)}, ${formatEtaMinutes(activeCandidate.etaMinutes)}) ke arah ${activeCandidate.cardinalDirection}.',
-            'Catatan rute: ${activeCandidate.point.routeNote}',
+            'Menuju ${activeCandidate.point.name} (jarak garis lurus ${formatEvacuationDistance(activeCandidate.distanceMeters)}) ke arah ${activeCandidate.cardinalDirection}.',
+            'Catatan lokasi: ${activeCandidate.point.routeNote}',
+            'Perkiraan waktu tempuh bersifat kasar dan bukan jaminan keselamatan.',
             activeCandidate.point.type == EvacuationPointType.verticalTes
                 ? 'Setibanya di gedung TES, segera naik ke lantai aman minimal Lantai 3 (${activeCandidate.point.elevationLabel}).'
                 : 'Terus bergerak menuju dataran tinggi (${activeCandidate.point.elevationLabel}) menjauhi garis pantai.',

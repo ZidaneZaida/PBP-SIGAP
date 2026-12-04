@@ -1139,7 +1139,7 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Text(
-                              'Asisten Suara Otomatis',
+                              'Asisten Suara (belum aktif)',
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 16.0 * _textScaleMultiplier,
                                 fontWeight: FontWeight.w800,
@@ -1148,7 +1148,8 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                             ),
                             const SizedBox(height: 3),
                             Text(
-                              'Otomatis bacakan peringatan darurat dengan suara keras.',
+                              'Preferensi ini disimpan di perangkat. Belum mengubah bacaan '
+                              'Buku Saku — gunakan tombol "Bacakan" di sana.',
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 12.0 * _textScaleMultiplier,
                                 color: AppColors.textSlate,
@@ -1169,8 +1170,8 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                           });
                           _triggerAutoSave(
                             val
-                                ? 'Asisten suara otomatis aktif'
-                                : 'Asisten suara otomatis nonaktif',
+                                ? 'Preferensi asisten suara disimpan (belum aktif)'
+                                : 'Preferensi asisten suara dimatikan',
                           );
                         },
                       ),
