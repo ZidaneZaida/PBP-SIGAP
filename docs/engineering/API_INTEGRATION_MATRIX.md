@@ -193,3 +193,9 @@ Integrated dengan bukti E2E.
 | 23 | GET | `dashboard/` | APP | tidak | N | Not Started | P2 | — | 0 pemakaian; cuaca home hardcoded |
 
 **Keluarga — bukti Flutter lokal:** `GET /api/family/my-groups/` dan `POST /api/family/groups/` diuji di transport repository. Inbox tanpa grup dan tampilan anggota diuji pada widget dengan respons sintetis; E2E browser belum diverifikasi.
+
+Beranda: GET `/api/weather/` diuji melalui view lokal; bukan peringatan bencana. Profil: GET/PATCH `/api/me/`; Pengaturan: GET/PATCH `/api/me/preferences/`. Bukti dua sesi belum ada.
+
+Push peringatan: backend parsial; token Flutter, izin OS/browser, pengiriman latar belakang dan pembukaan detail belum terverifikasi.
+
+Pemilih lokasi Peta/Keluarga memakai preferensi akun; koordinat manual bukan bukti posisi perangkat. Uji GPS fisik masih terbuka.

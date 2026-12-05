@@ -1,3 +1,4 @@
+import 'package:sigap/widgets/location_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -171,7 +172,9 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
     if (_sendingStatus) return;
     setState(() => _sendingStatus = true);
     try {
-      final ack = await _repo.shareStatus(groupId: groupId, status: status);
+      final choice=await Navigator.push<LocationChoice>(context,MaterialPageRoute(builder:(_)=>LocationPicker(optional:true,purpose:'${_statusLabel(status)} untuk $_statusGroupName. Lokasi opsional; tidak menghubungi petugas.')));
+      if(choice==null || !mounted)return;
+      final ack = await _repo.shareStatus(groupId: groupId, status: status,shareLocation:choice.point!=null,latitude:choice.point?.latitude,longitude:choice.point?.longitude,locationNote:locationMethods[choice.source]);
       if (!mounted) return;
       setState(() {
         _myStatus = ack;
@@ -608,33 +611,6 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
             ),
           ),
 
-          // Indikator Mode Komunikasi
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            decoration: BoxDecoration(
-              color: AppColors.mintAccent,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFB7DAC4), width: 1),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.wifi_tethering_rounded, color: Color(0xFF15803D), size: 14),
-                const SizedBox(width: 4),
-                Text(
-                  'Siaga Jaringan',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF065F46),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(width: 6),
-
           // Tombol Pengaturan
           IconButton(
             icon: const Icon(Icons.settings_outlined, color: AppColors.primaryDark, size: 22),
@@ -774,7 +750,7 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
       child: ListTile(
         leading: const Icon(Icons.location_on, color: Colors.red),
         title: Text(
-          'Titik Kumpul Keluarga',
+          'Pilihan titik temu lokal (bukan shelter resmi)',
           style: GoogleFonts.plusJakartaSans(
             fontSize: 14,
             fontWeight: FontWeight.w800,

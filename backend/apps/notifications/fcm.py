@@ -2,8 +2,10 @@
 
 import json
 import logging
+from datetime import timedelta
 
 from django.conf import settings
+from django.utils import timezone
 
 from apps.accounts.models import DeviceToken
 
@@ -37,28 +39,38 @@ def _firebase_app():
     return _app
 
 
-def send_to_tokens(tokens, title, body, data=None):
-    """Kirim ke daftar token. Mengembalikan jumlah yang berhasil."""
-    tokens = [t for t in tokens if t]
-    if not tokens:
+def send_to_tokens(tokens, title, body, data=None, *, expires_at=None):
+    """Jumlah diterima FCM, bukan jumlah perangkat yang menampilkan pesan."""
+    tokens = list(dict.fromkeys(t for t in tokens if t))
+    if not tokens or _firebase_app() is None:
         return 0
-    if _firebase_app() is None:
-        return 0
+    from firebase_admin import messaging
 
-    try:
-        from firebase_admin import messaging
-
-        message = messaging.MulticastMessage(
-            notification=messaging.Notification(title=title, body=body),
-            data={k: str(v) for k, v in (data or {}).items()},
-            tokens=tokens,
-        )
-        response = messaging.send_each_for_multicast(message)
-        _cleanup(tokens, response)
-        return response.success_count
-    except Exception:
-        logger.exception("Pengiriman FCM gagal")
-        return 0
+    accepted = 0
+    for i in range(0, len(tokens), 500):
+        batch = tokens[i : i + 500]
+        options = {}
+        if expires_at is not None:
+            seconds = min(2419200, int((expires_at - timezone.now()).total_seconds()))
+            if seconds <= 0:
+                break
+            options = {
+                "android": messaging.AndroidConfig(ttl=timedelta(seconds=seconds)),
+                "webpush": messaging.WebpushConfig(headers={"TTL": str(seconds)}),
+            }
+        try:
+            message = messaging.MulticastMessage(
+                notification=messaging.Notification(title=title, body=body),
+                data={k: str(v) for k, v in (data or {}).items()},
+                tokens=batch,
+                **options,
+            )
+            response = messaging.send_each_for_multicast(message)
+            accepted += response.success_count
+            _cleanup(batch, response)
+        except Exception:
+            logger.exception("Pengiriman batch FCM gagal")
+    return accepted
 
 
 def _cleanup(tokens, response):
@@ -72,7 +84,9 @@ def _cleanup(tokens, response):
 
 def send_to_users(users, title, body, data=None, preference="alert_enabled"):
     tokens = list(
-        DeviceToken.objects.filter(user__in=users).values_list("fcm_token", flat=True)
+        DeviceToken.objects.filter(
+            user__in=users, user__is_active=True, **{f"user__profile__{preference}": True}
+        ).values_list("fcm_token", flat=True)
     )
     return send_to_tokens(tokens, title, body, data)
 
@@ -86,5 +100,4 @@ def send_to_group(group, title, body, data=None, exclude_user=None):
     if exclude_user is not None:
         members = members.exclude(user=exclude_user)
 
-    users = [m.user for m in members if m.user.profile.family_enabled]
-    return send_to_users(users, title, body, data)
+    return send_to_users(members.values("user_id"), title, body, data, preference="family_enabled")

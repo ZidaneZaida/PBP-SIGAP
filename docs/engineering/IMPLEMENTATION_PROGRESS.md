@@ -177,3 +177,11 @@ SEC-12) tercatat di `PROJECT_AUDIT.md` dan akan dipindahkan ke tabel ini saat mu
 ### Keluarga berbasis ID — In Progress (working tree e986f01)
 
 Regresi Flutter lokal: `cd app && flutter test --no-pub --dart-define=API_BASE_URL=http://127.0.0.1:8000` — 87 lulus, 1 dilewati. Test navigasi sempat gagal karena timer request menunggu penyimpanan sesi; fixture SharedPreferences diinisialisasi, assertion navigasi dipertahankan. `test/keluarga_screen_test.dart` memakai transport HTTP uji: penerima tanpa grup melihat undangan tanpa membaca anggota; anggota melihat alias dari respons. Bukan bukti browser. Gate dua profil, isolasi akun setelah login ulang, status lintas Beranda/Keluarga dan kegagalan jaringan belum ditutup.
+
+### Pembersihan nilai contoh Beranda/Profil/Pengaturan — In Progress
+Respons BMKG dan view cuaca lokal diverifikasi. Flutter pada perubahan ini: 82 lulus, 1 dilewati, 5 gagal (widget Beranda, Profil, Pengaturan, rute keluarga lama dan navigasi). Belum layak dirilis.
+
+### Notifikasi bencana — In Progress
+Uji sintetis: `cd backend && DATABASE_URL=sqlite:///:memory: FIREBASE_CREDENTIALS_JSON= server-django/bin/python manage.py test apps.notifications.test_fcm --noinput`. Transport FCM tiruan; bukan bukti delivery. Belum ada ingest peringatan resmi otomatis atau E2E perangkat.
+
+Lokasi — In Progress: migrasi accounts.0002_location_method; 18 test akun/keluarga backend, 14 test repository/widget keluarga Flutter lulus. Belum ada bukti E2E GPS atau pin manual.

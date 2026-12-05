@@ -328,6 +328,7 @@ class FamilyRepository {
     required String status,
     String message = '',
     bool shareLocation = false,
+    String? locationNote,
     double? latitude,
     double? longitude,
   }) async {
@@ -337,6 +338,7 @@ class FamilyRepository {
       'share_location': shareLocation,
     };
     if (shareLocation && latitude != null && longitude != null) {
+      if(locationNote!=null) body['location_note']=locationNote;
       body['latitude'] = latitude;
       body['longitude'] = longitude;
     }

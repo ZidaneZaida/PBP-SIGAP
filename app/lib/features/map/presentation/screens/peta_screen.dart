@@ -1,3 +1,4 @@
+import 'package:sigap/widgets/location_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -76,7 +77,7 @@ class _PetaScreenState extends State<PetaScreen>
   static const LatLng _padangCenter = LatLng(-0.9471, 100.3658);
 
   // Lokasi Pengguna Saat Ini ("My Location" - Padang Barat dekat Air Tawar / UNP)
-  static const LatLng _userLocation = LatLng(-0.9492, 100.3542);
+  LatLng? _userLocation;
 
   // Camera Boundary: Batas Geser Peta Terkunci Khusus Wilayah Padang & Sekitarnya
   final LatLngBounds _padangBounds = LatLngBounds(
@@ -282,21 +283,11 @@ class _PetaScreenState extends State<PetaScreen>
     _mapController.move(_padangCenter, 13.0);
   }
 
-  void _moveToMyLocation() {
-    HapticFeedback.mediumImpact();
-    _mapController.move(_userLocation, 15.0);
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '📍 Memusatkan ke Lokasi Anda (Padang Barat · GPS Akurat)',
-          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: const Color(0xFF2563EB),
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+  Future<void> _moveToMyLocation() async {
+    final choice=await Navigator.push<LocationChoice>(context,MaterialPageRoute(builder:(_)=>const LocationPicker(purpose:'Titik ini hanya ditampilkan di peta, tidak dibagikan.')));
+    if (!mounted || choice?.point==null)return;
+    setState(()=>_userLocation=choice!.point);
+    _mapController.move(choice!.point!,15);
   }
 
   void _zoomIn() {
@@ -332,7 +323,8 @@ class _PetaScreenState extends State<PetaScreen>
     });
 
     // Geser peta agar menampilkan rute antara lokasi pengguna dan shelter
-    final bounds = LatLngBounds(_userLocation, _selectedLocation.position);
+    if (_userLocation == null) return;
+    final bounds = LatLngBounds(_userLocation!, _selectedLocation.position);
     _mapController.fitCamera(
       CameraFit.bounds(
         bounds: bounds,
@@ -699,17 +691,17 @@ class _PetaScreenState extends State<PetaScreen>
           ),
 
         // Polyline Rute Evakuasi Jalan Kaki (Ketika user menekan tombol Mulai Rute)
-        if (_isNavigating) ...[
+        if (_isNavigating && _userLocation!=null) ...[
           PolylineLayer(
             polylines: [
               Polyline(
                 points: [
-                  _userLocation,
+                  _userLocation!,
                   LatLng(
-                    (_userLocation.latitude +
+                    (_userLocation!.latitude +
                             _selectedLocation.position.latitude) /
                         2,
-                    _userLocation.longitude + 0.002,
+                    _userLocation!.longitude + 0.002,
                   ),
                   _selectedLocation.position,
                 ],
@@ -725,8 +717,8 @@ class _PetaScreenState extends State<PetaScreen>
         MarkerLayer(
           markers: [
             // Layer "My Location" (Titik biru berkedip lokasi pengguna saat ini)
-            Marker(
-              point: _userLocation,
+            if (_userLocation!=null) Marker(
+              point: _userLocation!,
               width: 50,
               height: 50,
               child: ScaleTransition(

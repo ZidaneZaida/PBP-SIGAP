@@ -24,6 +24,15 @@ class _UnavailableAlertRepository extends AlertRepository {
 }
 
 void main() {
+  testWidgets('Lonceng Beranda membuka daftar peringatan', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+    await tester.tap(find.byTooltip('Notifikasi bencana'));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Peringatan Bencana'), findsOneWidget);
+    expect(find.text('🚨 Info Bencana'), findsOneWidget);
+  });
+
   testWidgets(
     'Splash screen loads properly with clean minimalist design and text',
     (WidgetTester tester) async {

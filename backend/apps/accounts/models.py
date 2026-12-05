@@ -84,6 +84,7 @@ class UserProfile(models.Model):
     alert_enabled = models.BooleanField(default=True)
     news_enabled = models.BooleanField(default=True)
     family_enabled = models.BooleanField(default=True)
+    location_method = models.CharField(max_length=8, choices=[("ask", "Tanya setiap kali"), ("gps", "Lokasi perangkat"), ("manual", "Pilih titik di peta")], default="ask")
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

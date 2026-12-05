@@ -409,6 +409,7 @@ class ApproveMemberView(APIView):
             "Permintaan bergabung disetujui",
             f"Anda kini anggota grup {group.name}.",
             {"type": "family_join", "group_id": str(group.id)},
+            preference="family_enabled",
         )
         return ok(message="Anggota disetujui")
 

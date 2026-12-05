@@ -117,12 +117,14 @@ class OfficerAlertListCreateView(APIView):
                     user__profile__alert_enabled=True, user__is_active=True
                 ).values_list("fcm_token", flat=True)
             )
-            sent = fcm.send_to_tokens(
-                tokens,
-                title=alert.title,
-                body=alert.affected_area,
-                data={"type": "alert", "alert_id": str(alert.id)},
-            )
+            # Tanpa batas waktu, simpan peringatan tetapi jangan antrekan push.
+            if alert.expires_at and alert.expires_at > timezone.now():
+                sent = fcm.send_to_tokens(
+                    tokens, title=alert.title, body=alert.affected_area,
+                    data={"type": "alert", "alert_id": str(alert.id),
+                          "expires_at": alert.expires_at.isoformat()},
+                    expires_at=alert.expires_at,
+                )
         except Exception as exc:
             logger.exception("Gagal mengirim FCM")
             fcm_error = str(exc)
@@ -133,7 +135,7 @@ class OfficerAlertListCreateView(APIView):
         payload["notified_devices"] = sent
         if fcm_error:
             payload["fcm_error"] = fcm_error
-        return ok(payload, f"Peringatan aktif. Notifikasi dikirim ke {sent} perangkat.", 201)
+        return ok(payload, f"Peringatan aktif. FCM menerima {sent} pesan; penayangan tidak terkonfirmasi.", 201)
 
 
 class OfficerAlertDetailView(APIView):

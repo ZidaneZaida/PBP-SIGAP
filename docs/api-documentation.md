@@ -1264,3 +1264,11 @@ Header wajib: `X-Internal-Token: $INTERNAL_SYNC_TOKEN`
 
 **Total:** 57 endpoint. **Baru dari versi 1.0:** 19 endpoint (ditandai **Baru**).
 **Pembacaan status sendiri:** `GET /api/family/groups/{group_id}/status/` memerlukan sesi anggota aktif; `data.status` dan `data.reported_at` bernilai `null` bila belum melapor. Daftar anggota memakai `GET /api/family/groups/{group_id}/members/`; `latest_status` tidak diturunkan dari keanggotaan.
+
+### Prakiraan cuaca Beranda
+`GET /api/weather/` publik. Sumber BMKG ADM4 `13.71.03.1001` (Flamboyan Baru). `data`: area, time (ISO WIB), temperature (°C), description, humidity (%), wind (km/jam). Tanpa slot hari ini yang berlaku: 503, bukan kondisi aman.
+
+### Push peringatan petugas
+`notified_devices` menghitung pesan yang diterima FCM, bukan yang ditampilkan atau dibaca. Push hanya untuk `expires_at` di masa depan; tanpa batas waktu, peringatan tersimpan tanpa push. TTL Android/web dibatasi sisa masa berlaku.
+
+Preferensi lokasi akun: `GET/PATCH /api/me/preferences/`, `location_method` = `ask` (default), `gps`, `manual`. Preferensi bukan persetujuan berbagi. Status keluarga tanpa `share_location=true` tidak menyimpan koordinat.
