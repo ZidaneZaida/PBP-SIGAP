@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "com.example.sigap"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android 14.x mensyaratkan compileSdk 37; SDK Flutter
+    // masih default 36 sehingga nilai ini di-override eksplisit.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

@@ -1,4 +1,65 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Izin Jaringan -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+      Least privilege: plugin kamera pihak ketiga mendeklarasikan izin ini untuk
+      perekaman video, sedangkan SIGAP hanya memotret. Izin dihapus agar tidak
+      muncul di Play Store maupun dialog izin perangkat.
+    -->
+    <uses-permission
+        android:name="android.permission.RECORD_AUDIO"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        tools:node="remove" />
+
+    <!-- Izin SIGAP-Vision: Kamera, Senter, Galeri, dan Lokasi Opsional -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FLASHLIGHT" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Izin Bluetooth Low Energy (Android 12+ / API 31+) -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!--
+      Izin tambahan modul Suar SOS Darurat (FE-09).
+      BLUETOOTH/BLUETOOTH_ADMIN wajib untuk Android <= 11; pada API 31+ otomatis
+      diabaikan dan digantikan izin di atas.
+    -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <!--
+      Kunci layar tetap menyala selama mode darurat agar sinyal tidak terhenti
+      ketika korban tidak dapat menyentuh layar (mis. tertimpa reruntuhan).
+    -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.flash"
+        android:required="false" />
+    <!-- BLE advertising bersifat opsional: aplikasi tetap berguna tanpanya. -->
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
+
     <application
         android:label="sigap"
         android:name="${applicationName}"

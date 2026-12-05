@@ -110,3 +110,9 @@ class AuthFlowTest(TestCase):
         )
         self.assertEqual(pref.status_code, 200)
         self.assertFalse(pref.json()["data"]["news_enabled"])
+        url = "/api/me/preferences/"
+        self.assertEqual(pref.json()["data"]["location_method"], "ask")
+        for method in ("gps", "manual", "ask"):
+            self.assertEqual(self.client.patch(url, {"location_method": method}).status_code, 200)
+            self.assertEqual(self.client.get(url).json()["data"]["location_method"], method)
+        self.assertEqual(self.client.patch(url, {"location_method": "track"}).status_code, 400)

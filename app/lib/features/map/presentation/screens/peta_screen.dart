@@ -1,3 +1,4 @@
+import 'package:sigap/widgets/location_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -8,6 +9,7 @@ import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/features/alerts/presentation/screens/alerts_screen.dart';
 import 'package:sigap/features/family/presentation/screens/keluarga_screen.dart';
 import 'package:sigap/features/dashboard/presentation/screens/home_screen.dart';
+import 'package:sigap/features/map/data/map_layer_repository.dart';
 import 'package:sigap/features/settings/presentation/screens/pengaturan_screen.dart';
 import 'package:sigap/features/profile/presentation/screens/profile_screen.dart';
 
@@ -75,7 +77,7 @@ class _PetaScreenState extends State<PetaScreen>
   static const LatLng _padangCenter = LatLng(-0.9471, 100.3658);
 
   // Lokasi Pengguna Saat Ini ("My Location" - Padang Barat dekat Air Tawar / UNP)
-  static const LatLng _userLocation = LatLng(-0.9492, 100.3542);
+  LatLng? _userLocation;
 
   // Camera Boundary: Batas Geser Peta Terkunci Khusus Wilayah Padang & Sekitarnya
   final LatLngBounds _padangBounds = LatLngBounds(
@@ -94,6 +96,13 @@ class _PetaScreenState extends State<PetaScreen>
   // Shelter / Lokasi Terpilih untuk Bottom Sheet Navigasi
   late PadangMapLocation _selectedLocation;
   bool _isNavigating = false;
+
+  // Layer server (zona risiko + heatmap kerusakan). Kosong = pakai data bawaan.
+  final MapLayerRepository _layerRepository = MapLayerRepository.instance;
+  List<RiskZoneLayer> _serverZones = const [];
+  List<DamageHeatmapPoint> _damagePoints = const [];
+  bool _isServerLayerActive =
+      false; // true bila polygon server berhasil dimuat
 
   // Animasi pulsing untuk titik biru "My Location"
   late AnimationController _pulseController;
@@ -241,6 +250,25 @@ class _PetaScreenState extends State<PetaScreen>
     _pulseAnimation = Tween<double>(begin: 0.6, end: 1.25).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+
+    // Data server dimuat di latar belakang; polygon bawaan tetap tampil dulu
+    // agar peta tidak kosong saat offline atau server lambat.
+    _loadServerLayers();
+  }
+
+  /// Memuat layer zona risiko & heatmap kerusakan dari backend.
+  ///
+  /// Gagal-aman: bila server tidak dapat dijangkau, daftar tetap kosong dan
+  /// peta melanjutkan dengan polygon bawaan aplikasi.
+  Future<void> _loadServerLayers() async {
+    final zones = await _layerRepository.fetchTsunamiZones();
+    final damagePoints = await _layerRepository.fetchDamageHeatmap();
+    if (!mounted) return;
+    setState(() {
+      _serverZones = zones;
+      _damagePoints = damagePoints;
+      _isServerLayerActive = zones.isNotEmpty;
+    });
   }
 
   @override
@@ -255,21 +283,11 @@ class _PetaScreenState extends State<PetaScreen>
     _mapController.move(_padangCenter, 13.0);
   }
 
-  void _moveToMyLocation() {
-    HapticFeedback.mediumImpact();
-    _mapController.move(_userLocation, 15.0);
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '📍 Memusatkan ke Lokasi Anda (Padang Barat · GPS Akurat)',
-          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: const Color(0xFF2563EB),
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+  Future<void> _moveToMyLocation() async {
+    final choice=await Navigator.push<LocationChoice>(context,MaterialPageRoute(builder:(_)=>const LocationPicker(purpose:'Titik ini hanya ditampilkan di peta, tidak dibagikan.')));
+    if (!mounted || choice?.point==null)return;
+    setState(()=>_userLocation=choice!.point);
+    _mapController.move(choice!.point!,15);
   }
 
   void _zoomIn() {
@@ -305,7 +323,8 @@ class _PetaScreenState extends State<PetaScreen>
     });
 
     // Geser peta agar menampilkan rute antara lokasi pengguna dan shelter
-    final bounds = LatLngBounds(_userLocation, _selectedLocation.position);
+    if (_userLocation == null) return;
+    final bounds = LatLngBounds(_userLocation!, _selectedLocation.position);
     _mapController.fitCamera(
       CameraFit.bounds(
         bounds: bounds,
@@ -332,7 +351,8 @@ class _PetaScreenState extends State<PetaScreen>
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Rute Evakuasi Aktif: Ikuti jalur hijau menuju ${_selectedLocation.name} (${_selectedLocation.distance})',
+                'Garis bantu arah ke ${_selectedLocation.name} (${_selectedLocation.distance}). '
+                'Ini bukan rute jalan yang terverifikasi aman.',
                 style: GoogleFonts.plusJakartaSans(
                   fontWeight: FontWeight.w700,
                   fontSize: 12.5,
@@ -388,9 +408,79 @@ class _PetaScreenState extends State<PetaScreen>
     }
   }
 
+  /// Polygon zona tsunami bawaan aplikasi.
+  ///
+  /// Dipakai hanya sebagai cadangan saat layer server belum/tidak tersedia,
+  /// supaya warga tetap melihat gambaran zona bahaya walau offline.
+  static List<Polygon> get _fallbackTsunamiPolygons => [
+    // Zona Merah Tsunami (pesisir Padang, 0-1 km dari garis pantai).
+    Polygon(
+      points: [
+        LatLng(-0.8800, 100.3350),
+        LatLng(-0.9100, 100.3450),
+        LatLng(-0.9450, 100.3500),
+        LatLng(-0.9700, 100.3550),
+        LatLng(-0.9750, 100.3700),
+        LatLng(-0.9400, 100.3650),
+        LatLng(-0.9000, 100.3580),
+        LatLng(-0.8750, 100.3450),
+      ],
+      color: const Color(0xFFEF4444).withValues(alpha: 0.28),
+      borderColor: const Color(0xFFDC2626),
+      borderStrokeWidth: 2.5,
+    ),
+    // Zona Hijau Aman Evakuasi (>15 mdpl: wilayah Timur / Bypass).
+    Polygon(
+      points: [
+        LatLng(-0.8800, 100.3700),
+        LatLng(-0.9200, 100.3800),
+        LatLng(-0.9600, 100.3950),
+        LatLng(-0.9700, 100.4300),
+        LatLng(-0.9000, 100.4200),
+        LatLng(-0.8700, 100.3900),
+      ],
+      color: const Color(0xFF10B981).withValues(alpha: 0.22),
+      borderColor: const Color(0xFF059669),
+      borderStrokeWidth: 2.0,
+    ),
+  ];
+
+  /// Memetakan zona risiko server menjadi polygon berwarna sesuai tingkatnya.
+  static Polygon _polygonFromServerZone(RiskZoneLayer zone) {
+    final isSafe = zone.riskLevel == 'low' || zone.riskLevel == 'safe';
+    return Polygon(
+      points: zone.points,
+      color: (isSafe ? const Color(0xFF10B981) : const Color(0xFFEF4444))
+          .withValues(alpha: 0.25),
+      borderColor: isSafe
+          ? const Color(0xFF059669)
+          : const Color(0xFFDC2626),
+      borderStrokeWidth: 2.0,
+    );
+  }
+
+  /// Memetakan titik heatmap kerusakan menjadi lingkaran peta.
+  ///
+  /// Radius tumbuh logaritmis terhadap jumlah laporan agar satu area dengan
+  /// puluhan laporan tidak menutupi seluruh peta.
+  static CircleMarker _circleFromDamagePoint(DamageHeatmapPoint point) {
+    final color = switch (point.dominantLevel) {
+      'critical' => const Color(0xFFDC2626),
+      'moderate' => const Color(0xFFF59E0B),
+      _ => const Color(0xFFEAB308),
+    };
+    final radius = (8 + point.total.clamp(1, 50) * 1.6).toDouble();
+    return CircleMarker(
+      point: point.position,
+      radius: radius,
+      color: color.withValues(alpha: 0.55),
+      borderColor: color,
+      borderStrokeWidth: 1.5,
+    );
+  }
+
   // Filter lokasi berdasarkan search input dan kategori aktif
-  List<PadangMapLocation> get _filteredLocations {
-    final query = _searchController.text.trim().toLowerCase();
+  List<PadangMapLocation> get _filteredLocations {    final query = _searchController.text.trim().toLowerCase();
     return _locations.where((loc) {
       final matchesCategory =
           _selectedCategory == 'tsunami' || loc.category == _selectedCategory;
@@ -582,57 +672,36 @@ class _PetaScreenState extends State<PetaScreen>
           minZoom: 11,
         ),
 
-        // Layer Zona Bahaya Tsunami (Jika filter Zona Tsunami aktif)
+        // Layer Zona Tsunami: data server bila tersedia, selain itu polygon bawaan.
         if (_selectedCategory == 'tsunami') ...[
-          PolygonLayer(
-            polygons: [
-              // Zona Merah Tsunami (Pesisir Pantai Padang / Muara Batang Arau s/d Jl. Veteran)
-              Polygon(
-                points: const [
-                  LatLng(-0.8800, 100.3350),
-                  LatLng(-0.9100, 100.3450),
-                  LatLng(-0.9450, 100.3500),
-                  LatLng(-0.9700, 100.3550),
-                  LatLng(-0.9750, 100.3700),
-                  LatLng(-0.9400, 100.3650),
-                  LatLng(-0.9000, 100.3580),
-                  LatLng(-0.8750, 100.3450),
-                ],
-                color: const Color(0xFFEF4444).withValues(alpha: 0.28),
-                borderColor: const Color(0xFFDC2626),
-                borderStrokeWidth: 2.5,
-              ),
-
-              // Zona Hijau Aman Evakuasi (>15 mdpl: Wilayah Timur / By Pass)
-              Polygon(
-                points: const [
-                  LatLng(-0.8800, 100.3700),
-                  LatLng(-0.9200, 100.3800),
-                  LatLng(-0.9600, 100.3950),
-                  LatLng(-0.9700, 100.4300),
-                  LatLng(-0.9000, 100.4200),
-                  LatLng(-0.8700, 100.3900),
-                ],
-                color: const Color(0xFF10B981).withValues(alpha: 0.22),
-                borderColor: const Color(0xFF059669),
-                borderStrokeWidth: 2.0,
-              ),
-            ],
-          ),
+          if (_isServerLayerActive)
+            PolygonLayer(
+              polygons: _serverZones.map(_polygonFromServerZone).toList(),
+            )
+          else
+            PolygonLayer(
+              polygons: _fallbackTsunamiPolygons,
+            ),
         ],
 
+        // Layer Heatmap Kerusakan Bangunan (laporan warga terverifikasi BPBD)
+        if (_selectedCategory == 'tsunami' && _damagePoints.isNotEmpty)
+          CircleLayer(
+            circles: _damagePoints.map(_circleFromDamagePoint).toList(),
+          ),
+
         // Polyline Rute Evakuasi Jalan Kaki (Ketika user menekan tombol Mulai Rute)
-        if (_isNavigating) ...[
+        if (_isNavigating && _userLocation!=null) ...[
           PolylineLayer(
             polylines: [
               Polyline(
                 points: [
-                  _userLocation,
+                  _userLocation!,
                   LatLng(
-                    (_userLocation.latitude +
+                    (_userLocation!.latitude +
                             _selectedLocation.position.latitude) /
                         2,
-                    _userLocation.longitude + 0.002,
+                    _userLocation!.longitude + 0.002,
                   ),
                   _selectedLocation.position,
                 ],
@@ -648,8 +717,8 @@ class _PetaScreenState extends State<PetaScreen>
         MarkerLayer(
           markers: [
             // Layer "My Location" (Titik biru berkedip lokasi pengguna saat ini)
-            Marker(
-              point: _userLocation,
+            if (_userLocation!=null) Marker(
+              point: _userLocation!,
               width: 50,
               height: 50,
               child: ScaleTransition(
@@ -919,6 +988,25 @@ class _PetaScreenState extends State<PetaScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Tombol Titik Kumpul Keluarga
+          FloatingActionButton.small(
+            heroTag: 'family_meeting_point_btn',
+            backgroundColor: Colors.green,
+            foregroundColor: Colors.white,
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Titik kumpul keluarga belum tersedia. Fitur ini belum terhubung ke data.',
+                  ),
+                ),
+              );
+            },
+            elevation: 4,
+            child: const Icon(Icons.family_restroom, size: 20),
+          ),
+          const SizedBox(height: 8),
+
           // Tombol Pusatkan ke Lokasi Pengguna ("My Location")
           FloatingActionButton.small(
             heroTag: 'my_location_btn',
@@ -1027,7 +1115,7 @@ class _PetaScreenState extends State<PetaScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'PANDUAN RUTE JALAN KAKI AKTIF',
+                    'PANDUAN GARIS BANTU ARAH (BUKAN RUTE AMAN)',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w900,
@@ -1295,19 +1383,19 @@ class _PetaScreenState extends State<PetaScreen>
             const SizedBox(height: 14),
 
             // TOMBOL UTAMA SANGAT BESAR & MENCOLOK:
-            // "Mulai Rute Evakuasi (Jalan Kaki)"
+            // "Tampilkan Garis Bantu Arah" (bukan rute aman terverifikasi).
             SizedBox(
               width: double.infinity,
               height: 52,
               child: ElevatedButton.icon(
                 onPressed: _startEvacuationRoute,
                 icon: const Icon(
-                  Icons.directions_walk_rounded,
+                  Icons.route_rounded,
                   color: Colors.white,
                   size: 24,
                 ),
                 label: Text(
-                  'Mulai Rute Evakuasi (Jalan Kaki)',
+                  'Tampilkan Garis Bantu Arah',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w900,

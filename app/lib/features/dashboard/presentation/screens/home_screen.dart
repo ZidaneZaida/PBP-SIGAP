@@ -1,3 +1,5 @@
+import 'package:sigap/core/network/api_client.dart';
+import 'package:sigap/features/family/presentation/widgets/family_invite_panel.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,16 +7,34 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/features/alerts/presentation/screens/peringatan_screen.dart';
+import 'package:sigap/features/emergency/presentation/screens/emergency_beacon_screen.dart';
+import 'package:sigap/features/evacuation/presentation/screens/evacuation_guide_screen.dart';
 import 'package:sigap/features/family/presentation/screens/keluarga_screen.dart';
 import 'package:sigap/features/map/presentation/screens/peta_screen.dart';
 import 'package:sigap/features/settings/presentation/screens/pengaturan_screen.dart';
 import 'package:sigap/features/profile/presentation/screens/profile_screen.dart';
+import 'package:sigap/features/vision/presentation/widgets/sigap_vision_home_card.dart';
+
+/// Menghitung estimasi waktu tiba gelombang tsunami (*Golden Time*) dalam menit
+/// berdasarkan rumus Revisi Zidan v2.1-Finalized Bagian 7.2:
+/// `Estimasi (menit) = Jarak (km) / 700 (km/jam) * 60`.
+///
+/// Disiapkan agar langsung dapat dipakai ketika data gempa BMKG real-time
+/// dari proxy backend (BE-02) sudah terhubung.
+double calculateGoldenTimeMinutes(double distanceKm) {
+  if (distanceKm <= 0) return 0.0;
+  return (distanceKm / 700.0) * 60.0;
+}
 
 /// Screen Utama HomeScreen (Beranda/Dashboard) SIGAP Kota Padang.
 ///
 /// Memiliki logika kondisi (State Management) yang merender UI berbeda
 /// antara "Kondisi Aman" (Normal) dan "Kondisi Darurat" (Bencana Aktif).
 class HomeScreen extends StatefulWidget {
+  static const int defaultGoldenTimeSeconds = 20 * 60; // 20:00 (20 menit)
+  static const String goldenTimeDisclaimerText =
+      'Estimasi perkiraan waktu tiba tsunami, bukan peringatan resmi BMKG.';
+
   final String userName;
   final bool initialEmergencyState;
   final bool initialTsunamiWarning;
@@ -37,10 +57,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   late bool _isEmergency;
   late bool _hasTsunamiWarning;
 
+  // Golden Time Countdown (Revisi Zidan Bagian 2.2.A & 7.2)
+  int _goldenTimeSecondsRemaining = HomeScreen.defaultGoldenTimeSeconds;
+  Timer? _goldenTimeTimer;
+
   // Interaktivitas & Status Pengguna
   bool _isSpeakingTts = false;
   bool _isSirenActive = false;
-  bool _isUserMarkedSafe = false;
+  late final _weather = ApiClient().get('/api/weather/', requiresAuth: false);
   Timer? _ttsSimulationTimer;
 
   // Animasi pulsing untuk badge darurat
@@ -61,13 +85,59 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _pulseAnimation = Tween<double>(begin: 0.85, end: 1.05).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
+
+    _syncGoldenTimeTimer(resetDuration: true);
   }
 
   @override
   void dispose() {
+    _goldenTimeTimer?.cancel();
+    _goldenTimeTimer = null;
     _ttsSimulationTimer?.cancel();
     _pulseController.dispose();
     super.dispose();
+  }
+
+  void _syncGoldenTimeTimer({bool resetDuration = false}) {
+    _goldenTimeTimer?.cancel();
+    _goldenTimeTimer = null;
+
+    if (!_isEmergency || !_hasTsunamiWarning) {
+      return;
+    }
+
+    if (resetDuration || _goldenTimeSecondsRemaining <= 0) {
+      _goldenTimeSecondsRemaining = HomeScreen.defaultGoldenTimeSeconds;
+    }
+
+    _goldenTimeTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || !_isEmergency || !_hasTsunamiWarning) {
+        timer.cancel();
+        if (_goldenTimeTimer == timer) {
+          _goldenTimeTimer = null;
+        }
+        return;
+      }
+
+      if (_goldenTimeSecondsRemaining <= 1) {
+        timer.cancel();
+        _goldenTimeTimer = null;
+        setState(() {
+          _goldenTimeSecondsRemaining = 0;
+        });
+      } else {
+        setState(() {
+          _goldenTimeSecondsRemaining -= 1;
+        });
+      }
+    });
+  }
+
+  String _formatGoldenTime(int totalSeconds) {
+    final safeSeconds = totalSeconds < 0 ? 0 : totalSeconds;
+    final minutes = (safeSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (safeSeconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
   }
 
   void _toggleEmergencyState() {
@@ -80,6 +150,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         _ttsSimulationTimer?.cancel();
       }
     });
+    _syncGoldenTimeTimer(resetDuration: _isEmergency);
 
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -102,6 +173,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     setState(() {
       _hasTsunamiWarning = !_hasTsunamiWarning;
     });
+    _syncGoldenTimeTimer(resetDuration: _hasTsunamiWarning);
   }
 
   void _toggleSpeakAlert() {
@@ -150,147 +222,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     }
   }
 
-  void _showSosDialog() {
-    HapticFeedback.heavyImpact();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: const BoxDecoration(
-                color: Color(0xFFFEE2E2),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 28),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'KIRIM SINYAL SOS',
-                style: GoogleFonts.plusJakartaSans(
-                  fontWeight: FontWeight.w900,
-                  fontSize: 18,
-                  color: const Color(0xFF991B1B),
-                ),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Lokasi GPS Anda akan dikirimkan langsung ke Pusat Pengendali Operasi (PUSDALOPS) BPBD Kota Padang & Tim SAR gabungan.',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 13.5,
-                color: AppColors.textSlate,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.mintAccent.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.my_location_rounded, size: 18, color: AppColors.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Koordinat: -0.9492, 100.3542 (Padang Barat)',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.primaryDarkest,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(
-              'Batal',
-              style: GoogleFonts.plusJakartaSans(
-                color: AppColors.textSlate,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  backgroundColor: const Color(0xFFDC2626),
-                  content: Text(
-                    '🚨 SINYAL SOS TERKIRIM! Petugas BPBD & SAR sedang mengarahkan evakuasi ke titik Anda.',
-                    style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-                  ),
-                  duration: const Duration(seconds: 4),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFDC2626),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            child: Text(
-              'KIRIM SEKARANG',
-              style: GoogleFonts.plusJakartaSans(
-                color: Colors.white,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _markSelfSafe() {
-    HapticFeedback.mediumImpact();
-    setState(() {
-      _isUserMarkedSafe = true;
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: const Color(0xFF15803D),
-        content: Row(
-          children: [
-            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Status Anda: "AMAN" telah tersimpan & dibagikan ke lingkaran keluarga!',
-                style: GoogleFonts.plusJakartaSans(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                ),
-              ),
-            ),
-          ],
-        ),
-        duration: const Duration(seconds: 3),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
   void _triggerSiren() {
     HapticFeedback.heavyImpact();
     setState(() {
@@ -318,7 +249,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ],
           ),
           content: Text(
-            'Sirine audio dengan frekuensi tinggi aktif untuk memandu Tim Penyelamat dan warga sekitar menemukan posisi Anda.',
+            'Sirine berbunyi dari perangkat ini untuk menarik perhatian orang di sekitar. '
+            'Aplikasi tidak memberi tahu petugas dan tidak mengirim lokasi.',
             style: GoogleFonts.plusJakartaSans(fontSize: 13.5, color: AppColors.textSlate),
           ),
           actions: [
@@ -367,7 +299,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ),
             const SizedBox(height: 6),
             Text(
-              'Layanan bebas pulsa 24 jam untuk keadaan darurat bencana & medis.',
+              'Nomor kontak darurat. Untuk menghubungi, buka aplikasi telepon dan ketik '
+              'nomor di bawah — aplikasi ini tidak melakukan panggilan otomatis.',
               style: GoogleFonts.plusJakartaSans(fontSize: 13, color: AppColors.textSlate),
             ),
             const SizedBox(height: 18),
@@ -463,33 +396,34 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     );
   }
 
-  void _requestFamilyUpdate() {
-    HapticFeedback.mediumImpact();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.primaryDark,
-        content: Row(
-          children: [
-            const Icon(Icons.notifications_active_rounded, color: Colors.white, size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Permintaan kabar telah terkirim via notifikasi & SMS darurat ke Ayah & Adik!',
-                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 13),
-              ),
-            ),
-          ],
-        ),
-        duration: const Duration(seconds: 3),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
   void _onBottomNavTapped(int index) {
     if (index == _activeBottomNavIndex) return;
     HapticFeedback.selectionClick();
     setState(() => _activeBottomNavIndex = index);
+  }
+
+  /// Navigasi ke panduan evakuasi cerdas tsunami & shelter TES (FE-07).
+  void _openEvacuationGuide() {
+    HapticFeedback.heavyImpact();
+    Navigator.of(context).push(
+      SigapRoutes.slideRight(
+        EvacuationGuideScreen(
+          initialRemainingSeconds: _goldenTimeSecondsRemaining,
+        ),
+      ),
+    );
+  }
+
+  /// Membuka layar Suar SOS Darurat offline (FE-09).
+  ///
+  /// Layar ini bekerja tanpa internet: BLE beacon, sirene akustik, dan strobo
+  /// Morse dijalankan di perangkat sehingga tetap berguna saat jaringan seluler
+  /// lumpuh pascagempa.
+  void _openOfflineSosBeacon() {
+    HapticFeedback.heavyImpact();
+    Navigator.of(context).push(
+      SigapRoutes.slideRight(const EmergencyBeaconScreen()),
+    );
   }
 
   String _getInitials(String name) {
@@ -504,13 +438,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
+    final bool isEmergencyHomeVisual =
+        _isEmergency && _activeBottomNavIndex == 0;
+
     return Scaffold(
-      backgroundColor: AppColors.backgroundCream,
+      backgroundColor: isEmergencyHomeVisual
+          ? const Color(0xFF450A0A) // Mode kontras tinggi waspada darurat
+          : AppColors.backgroundCream,
       body: SafeArea(
         child: Column(
           children: [
             // Header Pengguna (Profil sederhana, TANPA jam statis) - DIAM/STATIS
-            _buildHeader(),
+            _buildHeader(isHighContrastEmergency: isEmergencyHomeVisual),
 
             // Area tengah (Body) berganti layar dengan animasi Fade-Through & State Preservation
             Expanded(
@@ -555,10 +494,25 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             _buildSafeEducationBanner(),
           ],
 
+          // 1c. MODE DARURAT: GOLDEN TIME COUNTDOWN & 2 TOMBOL DARURAT RAKSASA (FE-06)
+          if (_isEmergency) ...[
+            if (_hasTsunamiWarning) ...[
+              const SizedBox(height: 14),
+              _buildGoldenTimeCountdownCard(),
+            ],
+            const SizedBox(height: 14),
+            _buildEmergencyGiantButtons(),
+          ],
+
           const SizedBox(height: 18),
 
           // 2. GRID 2x2 TINDAKAN CEPAT (Quick Actions)
           _buildQuickActionsGrid(),
+
+          const SizedBox(height: 18),
+
+          // 2b. AKSES SIGAP-VISION — PINDAI KERUSAKAN BANGUNAN
+          const SigapVisionHomeCard(),
 
           const SizedBox(height: 22),
 
@@ -602,14 +556,28 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   // ==========================================
   // HEADER PENGGUNA (Tanpa Jam Statis)
   // ==========================================
-  Widget _buildHeader() {
+  Widget _buildHeader({bool isHighContrastEmergency = false}) {
+    final headerBg = isHighContrastEmergency
+        ? const Color(0xFF7F1D1D)
+        : AppColors.backgroundCream;
+    final headerBorder = isHighContrastEmergency
+        ? const Color(0xFFEF4444).withValues(alpha: 0.55)
+        : AppColors.borderLight.withValues(alpha: 0.6);
+    final titleColor =
+        isHighContrastEmergency ? Colors.white : AppColors.primaryDarkest;
+    final subtitleColor = isHighContrastEmergency
+        ? const Color(0xFFFECACA)
+        : AppColors.textSlate;
+    final iconColor =
+        isHighContrastEmergency ? Colors.white : AppColors.primaryDark;
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       decoration: BoxDecoration(
-        color: AppColors.backgroundCream,
+        color: headerBg,
         border: Border(
           bottom: BorderSide(
-            color: AppColors.borderLight.withValues(alpha: 0.6),
+            color: headerBorder,
             width: 1,
           ),
         ),
@@ -626,7 +594,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             },
             child: CircleAvatar(
               radius: 21,
-              backgroundColor: AppColors.primaryDark,
+              backgroundColor: isHighContrastEmergency
+                  ? const Color(0xFFDC2626)
+                  : AppColors.primaryDark,
               child: Text(
                 _getInitials(widget.userName),
                 style: GoogleFonts.plusJakartaSans(
@@ -650,7 +620,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 17,
                     fontWeight: FontWeight.w800,
-                    color: AppColors.primaryDarkest,
+                    color: titleColor,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -658,10 +628,12 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 const SizedBox(height: 2),
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.location_on_rounded,
                       size: 13,
-                      color: AppColors.primary,
+                      color: isHighContrastEmergency
+                          ? const Color(0xFFFCA5A5)
+                          : AppColors.primary,
                     ),
                     const SizedBox(width: 3),
                     Text(
@@ -669,7 +641,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w500,
-                        color: AppColors.textSlate,
+                        color: subtitleColor,
                       ),
                     ),
                   ],
@@ -704,7 +676,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    _isEmergency ? 'Mode: Darurat' : 'Mode: Aman',
+                    _isEmergency ? 'Mode: Darurat' : 'Beranda',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
@@ -719,8 +691,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           const SizedBox(width: 8),
 
           // Pengaturan Icon
+          if (_activeBottomNavIndex == 0)
+            IconButton(
+              tooltip: 'Notifikasi bencana',
+              icon: Icon(Icons.notifications_outlined, color: iconColor),
+              onPressed: () => _onBottomNavTapped(1),
+            ),
           IconButton(
-            icon: const Icon(Icons.settings_outlined, color: AppColors.primaryDark, size: 22),
+            icon: Icon(Icons.settings_outlined, color: iconColor, size: 22),
             onPressed: () {
               Navigator.push(
                 context,
@@ -752,203 +730,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   // STATE AMAN (Kondisi Normal)
-  Widget _buildSafeStatusCard() {
-    return Container(
-      key: const ValueKey('safe_card'),
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.mintAccent, // Hijau Tenang khas SIGAP
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFC2DFCD), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primaryDark.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Status Badge
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 14),
-                    const SizedBox(width: 5),
-                    Text(
-                      'STATUS NORMAL',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFF065F46),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Text(
-                'BMKG Padang',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
-                ),
-              ),
-            ],
-          ),
+  Widget _buildSafeStatusCard() => FutureBuilder<dynamic>(
+    future: _weather,
+    builder: (context, snapshot) {
+      final d = snapshot.data;
+      return Card(child: ListTile(title: const Text('Prakiraan cuaca · BMKG'),
+        subtitle: Text(d is Map ? '${d['area']} · ${d['time']} (WIB)\n${d['description']} · ${d['temperature']} °C · Kelembapan ${d['humidity']}% · Angin ${d['wind']} km/jam' : snapshot.connectionState == ConnectionState.waiting ? 'Memuat prakiraan…' : 'Prakiraan belum tersedia.')));
+    });
 
-          const SizedBox(height: 12),
-
-          // Teks Status Utama
-          Text(
-            'Kondisi Kota Padang: AMAN • Tidak ada peringatan bencana aktif',
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 15.5,
-              fontWeight: FontWeight.w800,
-              color: AppColors.primaryDarkest,
-              height: 1.35,
-            ),
-          ),
-
-          const SizedBox(height: 14),
-          const Divider(height: 1, color: Color(0xFFCCE4D5)),
-          const SizedBox(height: 12),
-
-          // Ringkasan Cuaca Padang Hari Ini
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFC7E2D2)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.wb_cloudy_rounded,
-                      color: Color(0xFFF59E0B),
-                      size: 26,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Cuaca Padang Hari Ini',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textSlate,
-                            ),
-                          ),
-                          Text(
-                            '29°C · Cerah Berawan',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.primaryDarkest,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: AppColors.mintAccent,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '0.8m (Tenang)',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primaryDark,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-
-                // Wrap agar otomatis turun ke baris baru jika kepanjangan (No Overflow)
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _buildWeatherItem(Icons.water_drop_outlined, 'Kelembapan', '78%'),
-                    _buildWeatherItem(Icons.air_rounded, 'Angin', '12 km/j BD'),
-                    _buildWeatherItem(Icons.waves_rounded, 'Pesisir', 'Tenang'),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Komponen Cuaca Padat 2 Baris Atas-Bawah (Bebas Overflow)
-  Widget _buildWeatherItem(IconData icon, String label, String value) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.mintAccent.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFC7E2D2)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: AppColors.primary),
-          const SizedBox(width: 6),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSlate,
-                ),
-              ),
-              Text(
-                value,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primaryDarkest,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  // 1b. Banner Informasi Edukasi & Titik Kumpul (Mode Aman)
-  // Background hijau sangat pudar (transparan), padat, ringkas, dan tidak mengalihkan perhatian dari tombol SOS
   Widget _buildSafeEducationBanner() {
     return Container(
       width: double.infinity,
@@ -965,7 +754,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Baris 1 (Lokasi Evakuasi): 📍 Titik Kumpul Terdekat: Gedung TES UNP (400m)
+          // Baris 1 (Lokasi Evakuasi): arahkan ke peta, bukan klaim jarak statis.
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -973,7 +762,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Titik Kumpul Terdekat: Gedung TES UNP (400m)',
+                  'Lokasi evakuasi & rumah sakit dapat dilihat di Peta Siaga.',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
@@ -1224,6 +1013,196 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   // ==========================================
+  // 1c. GOLDEN TIME COUNTDOWN & TOMBOL DARURAT RAKSASA (FE-06)
+  // ==========================================
+  Widget _buildGoldenTimeCountdownCard() {
+    return Container(
+      key: const ValueKey('golden_time_countdown_card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color(0xFF991B1B),
+            Color(0xFFC2410C),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: const Color(0xFFFCA5A5),
+          width: 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.25),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.timer_outlined,
+                  color: Colors.white,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'GOLDEN TIME EVAKUASI TSUNAMI',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        color: const Color(0xFFFEE2E2),
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Segera menjauh dari pesisir Kota Padang',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Text(
+                  _formatGoldenTime(_goldenTimeSecondsRemaining),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                    color: Colors.white,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.22),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              HomeScreen.goldenTimeDisclaimerText,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFFFEF3C7),
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmergencyGiantButtons() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Tombol Darurat Raksasa 1: PANDUAN EVAKUASI KE SHELTER TES
+        SizedBox(
+          width: double.infinity,
+          height: 58,
+          child: ElevatedButton.icon(
+            onPressed: _openEvacuationGuide,
+            icon: const Icon(Icons.directions_run_rounded, size: 24),
+            label: Text(
+              'PANDUAN EVAKUASI KE SHELTER TES',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.3,
+              ),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF15803D),
+              foregroundColor: Colors.white,
+              elevation: 3,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.4),
+                  width: 1.2,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // Tombol Darurat Raksasa 2: AKTIFKAN SUAR SOS OFFLINE
+        SizedBox(
+          width: double.infinity,
+          height: 58,
+          child: ElevatedButton.icon(
+            onPressed: _openOfflineSosBeacon,
+            icon: const Icon(Icons.sensors_rounded, size: 24),
+            label: Text(
+              'AKTIFKAN SUAR SOS OFFLINE',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 14,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.3,
+              ),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFEA580C),
+              foregroundColor: Colors.white,
+              elevation: 3,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(
+                  color: Colors.white.withValues(alpha: 0.4),
+                  width: 1.2,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ==========================================
   // 2. GRID 2x2 TINDAKAN CEPAT (Quick Actions)
   // ==========================================
   Widget _buildQuickActionsGrid() {
@@ -1235,7 +1214,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           style: GoogleFonts.plusJakartaSans(
             fontSize: 15,
             fontWeight: FontWeight.w800,
-            color: AppColors.primaryDarkest,
+            color: _isEmergency ? Colors.white : AppColors.primaryDarkest,
           ),
         ),
         const SizedBox(height: 10),
@@ -1246,11 +1225,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             // Tombol 1: "🚨 BUTUH BANTUAN (SOS)" (Merah Tegas, teks tidak terpotong)
             Expanded(
               child: _buildActionButton(
-                label: '🚨 BUTUH BANTUAN\n(SOS)',
+                label: 'Butuh bantuan: pilih grup',
                 backgroundColor: const Color(0xFFDC2626), // Merah Tegas
                 textColor: Colors.white,
                 borderColor: Colors.transparent,
-                onTap: _showSosDialog,
+                onTap: () => _onBottomNavTapped(3),
               ),
             ),
             const SizedBox(width: 12),
@@ -1258,11 +1237,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             // Tombol 2: "✅ SAYA AMAN" (Hijau Tegas)
             Expanded(
               child: _buildActionButton(
-                label: _isUserMarkedSafe ? '✅ STATUS: AMAN' : '✅ SAYA AMAN',
+                label: 'Laporkan aman ke grup',
                 backgroundColor: const Color(0xFF15803D), // Hijau Tegas
                 textColor: Colors.white,
                 borderColor: Colors.transparent,
-                onTap: _markSelfSafe,
+                onTap: () => _onBottomNavTapped(3),
               ),
             ),
           ],
@@ -1366,313 +1345,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   // ==========================================
   // 3. RINGKASAN KELUARGA (Family Circle)
   // ==========================================
-  Widget _buildFamilyCircleSection() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.borderLight),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header Seksi + Tombol "[🔔 Minta Kabar]"
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Pantauan Keluarga',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: AppColors.primaryDarkest,
-                      ),
-                    ),
-                    Text(
-                      'Status keselamatan lingkaran terdekat',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11.5,
-                        color: AppColors.textSlate,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
+  Widget _buildFamilyCircleSection() => const FamilyInvitePanel();
 
-              // Tombol Kecil "[🔔 Minta Kabar]"
-              OutlinedButton(
-                onPressed: _requestFamilyUpdate,
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  side: const BorderSide(color: AppColors.primary, width: 1.2),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                  backgroundColor: AppColors.mintAccent.withValues(alpha: 0.6),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '🔔 Minta Kabar',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primaryDark,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 16),
-
-          // Deretan Avatar Bulat Menyamping (Horizontal Scroll) dengan Cincin Warna
-          // Cincin Hijau: Ibu (Aman)
-          // Cincin Kuning: Adik (Menunggu)
-          // Cincin Merah: Ayah (Belum Konfirmasi)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            child: Row(
-              children: [
-                // 1. Ibu (Cincin Hijau: Aman)
-                _buildFamilyAvatar(
-                  name: 'Ibu',
-                  status: 'Aman',
-                  ringColor: const Color(0xFF16A34A), // Hijau
-                  initials: 'IB',
-                  statusIcon: Icons.check_circle_rounded,
-                  locationNote: 'Rumah Lolong',
-                ),
-
-                // 2. Adik (Cincin Kuning: Menunggu)
-                _buildFamilyAvatar(
-                  name: 'Adik',
-                  status: 'Menunggu',
-                  ringColor: const Color(0xFFF59E0B), // Kuning
-                  initials: 'AD',
-                  statusIcon: Icons.access_time_filled_rounded,
-                  locationNote: 'Kampus UNP',
-                ),
-
-                // 3. Ayah (Cincin Merah: Belum Konfirmasi)
-                _buildFamilyAvatar(
-                  name: 'Ayah',
-                  status: 'Belum Konfirmasi',
-                  ringColor: const Color(0xFFDC2626), // Merah
-                  initials: 'AY',
-                  statusIcon: Icons.help_rounded,
-                  locationNote: 'Khatib Sulaiman',
-                ),
-
-                // 4. Tombol Tambah Anggota
-                _buildAddFamilyAvatar(),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFamilyAvatar({
-    required String name,
-    required String status,
-    required Color ringColor,
-    required String initials,
-    required IconData statusIcon,
-    required String locationNote,
-  }) {
-    return GestureDetector(
-      onTap: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '$name: Status $status • Lokasi terakhir: $locationNote',
-              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-            ),
-            duration: const Duration(seconds: 2),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      },
-      child: Container(
-        width: 86,
-        margin: const EdgeInsets.only(right: 14),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                // Cincin Warna Status
-                Container(
-                  width: 62,
-                  height: 62,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: ringColor, width: 3.5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: ringColor.withValues(alpha: 0.25),
-                        blurRadius: 6,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: Center(
-                    child: Container(
-                      width: 50,
-                      height: 50,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: ringColor.withValues(alpha: 0.12),
-                      ),
-                      child: Center(
-                        child: Text(
-                          initials,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 16,
-                            color: ringColor == const Color(0xFFF59E0B)
-                                ? const Color(0xFFB45309)
-                                : ringColor,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-                // Mini Badge Status Icon
-                Positioned(
-                  bottom: 0,
-                  right: 0,
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: ringColor,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 1.5),
-                    ),
-                    child: Icon(statusIcon, size: 10, color: Colors.white),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              name,
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-                color: AppColors.primaryDarkest,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 3),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: ringColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                status,
-                textAlign: TextAlign.center,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: ringColor == const Color(0xFFF59E0B)
-                      ? const Color(0xFFB45309)
-                      : ringColor,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAddFamilyAvatar() {
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const KeluargaScreen()),
-        );
-      },
-      child: Container(
-        width: 80,
-        margin: const EdgeInsets.only(right: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 62,
-              height: 62,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: AppColors.borderLight,
-                  width: 2,
-                  style: BorderStyle.solid,
-                ),
-                color: AppColors.mintAccent.withValues(alpha: 0.4),
-              ),
-              child: const Center(
-                child: Icon(Icons.add_rounded, color: AppColors.primary, size: 26),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Kelola',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppColors.primary,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              'Semua',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 10,
-                color: AppColors.textSlate,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ==========================================
-  // 4. BOTTOM NAVIGATION BAR
-  // 4 Menu Utama: 1. Beranda, 2. Peringatan, 3. Peta Siaga, 4. Keluarga
-  // ==========================================
   Widget _buildBottomNavigationBar() {
     return Container(
       decoration: BoxDecoration(

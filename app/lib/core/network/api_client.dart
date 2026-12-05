@@ -39,10 +39,13 @@ class ApiException implements Exception {
 class ApiClient {
   static final ApiClient _instance = ApiClient._internal();
   factory ApiClient() => _instance;
-  ApiClient._internal();
+  ApiClient._internal() : _client = http.Client();
 
-  final http.Client _client = http.Client();
+  final http.Client _client;
   final Duration _timeout = const Duration(seconds: 15);
+
+  /// Klien dengan transport khusus untuk pengujian kontrak HTTP.
+  ApiClient.forTest(http.Client client) : _client = client;
 
   Uri _buildUri(String path, [Map<String, dynamic>? queryParams]) {
     final cleanBase = ApiConfig.baseUrl.endsWith('/')
@@ -184,6 +187,24 @@ class ApiClient {
       final uri = _buildUri(path);
       final headers = await _headers(requiresAuth: requiresAuth);
       final response = await _client.patch(
+        uri,
+        headers: headers,
+        body: body != null ? jsonEncode(body) : null,
+      );
+      return _processResponse(response);
+    });
+  }
+
+  /// Request PUT (dipakai untuk operasi idempoten seperti menyimpan alias).
+  Future<dynamic> put(
+    String path, {
+    Map<String, dynamic>? body,
+    bool requiresAuth = true,
+  }) async {
+    return _wrapNetworkCall(() async {
+      final uri = _buildUri(path);
+      final headers = await _headers(requiresAuth: requiresAuth);
+      final response = await _client.put(
         uri,
         headers: headers,
         body: body != null ? jsonEncode(body) : null,

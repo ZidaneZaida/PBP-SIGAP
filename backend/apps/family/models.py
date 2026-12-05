@@ -103,6 +103,110 @@ class FamilyMembership(models.Model):
         self.save(update_fields=["status", "joined_at"])
 
 
+class FamilyInvitation(TimeStampedModel):
+    """Undangan terarah: admin mengundang satu akun (berdasarkan ID) ke grup.
+
+    Keanggotaan baru dibuat setelah **penerima** menerima undangan, sehingga
+    mengetahui ID seseorang tidak cukup untuk memasukkannya ke keluarga.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Menunggu Jawaban"
+        ACCEPTED = "accepted", "Diterima"
+        DECLINED = "declined", "Ditolak"
+        CANCELLED = "cancelled", "Dibatalkan"
+        EXPIRED = "expired", "Kedaluwarsa"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    family_group = models.ForeignKey(
+        FamilyGroup, on_delete=models.CASCADE, related_name="invitations"
+    )
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="family_invitations_sent",
+    )
+    invited_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="family_invitations_received",
+    )
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.PENDING
+    )
+    responded_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "family_invitations"
+        ordering = ["-created_at"]
+        verbose_name = "Undangan Keluarga"
+        verbose_name_plural = "Undangan Keluarga"
+        indexes = [
+            models.Index(fields=["invited_user", "status"]),
+            models.Index(fields=["family_group", "status"]),
+        ]
+        constraints = [
+            # Satu undangan aktif per (grup, akun). Undangan lama tetap tersimpan
+            # sebagai riwayat, jadi constraint hanya berlaku untuk status pending.
+            models.UniqueConstraint(
+                fields=["family_group", "invited_user"],
+                condition=models.Q(status="pending"),
+                name="uniq_pending_invitation",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.invited_user_id} @ {self.family_group_id} ({self.status})"
+
+    @property
+    def is_open(self):
+        return self.status == self.Status.PENDING and self.expires_at > timezone.now()
+
+
+class MemberAlias(TimeStampedModel):
+    """Nama panggilan pribadi: bagaimana *pemilik* memanggil anggota lain.
+
+    Alias tidak mengubah nama akun, status keselamatan, atau hak admin.
+    Contoh: Rani (anak pertama) menyimpan alias "Adik" untuk Dika; Dika
+    menyimpan alias "Kakak" untuk Rani. Masing-masing hanya melihat aliasnya.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    family_group = models.ForeignKey(
+        FamilyGroup, on_delete=models.CASCADE, related_name="aliases"
+    )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="family_aliases",
+    )
+    target_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="family_aliases_for",
+    )
+    alias = models.CharField(max_length=50)
+
+    class Meta:
+        db_table = "family_member_aliases"
+        verbose_name = "Panggilan Anggota"
+        verbose_name_plural = "Panggilan Anggota"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["family_group", "owner", "target_user"],
+                name="uniq_alias_owner_target",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(owner=models.F("target_user")),
+                name="alias_bukan_diri_sendiri",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.owner_id} -> {self.target_user_id}: {self.alias}"
+
+
 class SafetyStatus(models.Model):
     class Value(models.TextChoices):
         SAFE = "safe", "Aman"

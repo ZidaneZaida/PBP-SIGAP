@@ -94,7 +94,7 @@ class MeUpdateSerializer(serializers.Serializer):
 class PreferencesSerializer(serializers.ModelSerializer):
     class Meta:
         model = UserProfile
-        fields = ["alert_enabled", "news_enabled", "family_enabled"]
+        fields = ["alert_enabled", "news_enabled", "family_enabled", "location_method"]
 
 
 class DeviceTokenSerializer(serializers.Serializer):

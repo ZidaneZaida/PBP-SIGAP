@@ -4,6 +4,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+import dj_database_url
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
@@ -14,7 +15,10 @@ environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env("SECRET_KEY", default="dev-insecure-key")
 DEBUG = env.bool("DEBUG", default=False)
-ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
+ALLOWED_HOSTS = env.list(
+    "ALLOWED_HOSTS",
+    default=["localhost", "127.0.0.1", ".onrender.com", ".vercel.app"],
+)
 
 # --------------------------------------------------------------------------
 # Applications
@@ -43,6 +47,7 @@ LOCAL_APPS = [
     "apps.guides",
     "apps.family",
     "apps.notifications",
+    "apps.damage_assessment",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -81,14 +86,37 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 # --------------------------------------------------------------------------
-# Database — Supavisor session pooler (IPv4-compatible)
+# Database
+#
+# `DATABASE_URL` (Postgres/Neon) dipakai bila tersedia; tanpa itu development
+# memakai SQLite lokal. Vercel/Render tidak punya filesystem persisten, jadi
+# deployment WAJIB menyetel DATABASE_URL — kalau tidak, data hilang tiap deploy.
 # --------------------------------------------------------------------------
-DATABASES = {
-    "default": env.db(
-        "DATABASE_URL",
-        default="postgres://postgres:postgres@127.0.0.1:5432/sigap",
-    )
-}
+DATABASE_URL = env("DATABASE_URL", default="")
+
+if DATABASE_URL:
+    DATABASES = {
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=env.int("CONN_MAX_AGE", default=0),
+            conn_health_checks=env.bool("CONN_HEALTH_CHECKS", default=True),
+        )
+    }
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
+    # Vercel/Render menjalankan kode dari filesystem read-only. Tanpa
+    # DATABASE_URL, SQLite akan gagal saat menulis dan gejalanya cuma 500 tanpa
+    # penjelasan. Gagalkan lebih awal dengan pesan yang bisa ditindaklanjuti.
+    if env.bool("REQUIRE_DATABASE_URL", default=False):
+        raise ImproperlyConfigured(
+            "DATABASE_URL wajib diisi di environment deployment ini. "
+            "SQLite tidak dapat dipakai pada filesystem read-only (Vercel/Render)."
+        )
 
 if DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
     _db_name = DATABASES["default"].get("NAME")
@@ -100,6 +128,14 @@ if TEST_DB_NAME:
     DATABASES["default"]["TEST"] = {"NAME": TEST_DB_NAME}
 
 if "test" in sys.argv:
+    # Pengaman: test TIDAK PERNAH menyentuh database remote kecuali diminta
+    # eksplisit lewat TEST_DB_NAME. `manage.py test` dengan DATABASE_URL produksi
+    # akan memakai SQLite sementara, sehingga data di Neon/Supabase tetap utuh.
+    if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql" and not TEST_DB_NAME:
+        DATABASES["default"] = {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": ":memory:",
+        }
     _host = str(DATABASES["default"].get("HOST") or "")
     if _host not in {"", "localhost", "127.0.0.1"} and not env.bool(
         "ALLOW_REMOTE_TESTS", default=False
@@ -111,6 +147,15 @@ if "test" in sys.argv:
 
 DATABASES["default"]["CONN_MAX_AGE"] = env.int("CONN_MAX_AGE", default=0)
 DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
+DATABASES["default"]["CONN_HEALTH_CHECKS"] = env.bool(
+    "CONN_HEALTH_CHECKS", default=True
+)
+
+# Konfigurasi koneksi PostgreSQL (Neon / Supabase)
+if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
+    DATABASES["default"].setdefault("OPTIONS", {}).update({
+        "connect_timeout": 10,
+    })
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -153,6 +198,11 @@ REST_FRAMEWORK = {
         "login": "5/10min",
         "register": "20/hour",
         "password_reset": "5/hour",
+        # Laporan kerusakan dikirim saat koneksi pulih; batas longgar tapi
+        # tetap mencegah satu klien membanjiri antrean verifikasi BPBD.
+        "damage_report": "30/hour",
+        # Heatmap publik: endpoint agregasi, wajib dibatasi per IP.
+        "public_heatmap": "60/min",
     },
     "TEST_REQUEST_DEFAULT_FORMAT": "json",
 }
@@ -214,7 +264,7 @@ if DEBUG:
 NUM_PROXIES = env.int("NUM_PROXIES", default=1)
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
-if not DEBUG:
+if not DEBUG and "test" not in sys.argv:
     SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=True)
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
@@ -245,6 +295,7 @@ FIREBASE_CREDENTIALS_JSON = env("FIREBASE_CREDENTIALS_JSON", default="")
 SUPABASE_URL = env("SUPABASE_URL", default="")
 SUPABASE_SERVICE_KEY = env("SUPABASE_SERVICE_KEY", default="")
 SUPABASE_BUCKET_AVATARS = env("SUPABASE_BUCKET_AVATARS", default="avatars")
+SUPABASE_BUCKET_DAMAGE = env("SUPABASE_BUCKET_DAMAGE", default="damage-reports")
 
 INTERNAL_SYNC_TOKEN = env("INTERNAL_SYNC_TOKEN", default="")
 FRONTEND_BASE_URL = env("FRONTEND_BASE_URL", default="http://localhost:3000")
