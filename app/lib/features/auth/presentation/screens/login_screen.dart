@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/validation/validators.dart';
 import '../../../dashboard/presentation/screens/dashboard_screen.dart';
@@ -63,6 +66,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
       if (!mounted) return;
       setState(() => _isLoading = false);
+
+      // Daftarkan token FCM setelah login agar push gempa aktif sesi ini.
+      // `init` idempoten dan menelan kegagalan (mis. tanpa `google-services.json`).
+      unawaited(PushNotificationService().init());
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

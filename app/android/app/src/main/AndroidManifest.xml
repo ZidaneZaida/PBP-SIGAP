@@ -95,9 +95,9 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
-        <!-- Channel notifikasi darurat gempa. Dibuat oleh plugin FCM; nama channel
-             harus sama dengan default_notification_channel_id agar notifikasi
-             latar belakang memakai prioritas tinggi (bunyi + heads-up). -->
+        <!-- Channel notifikasi darurat gempa. Dibuat di MainActivity.onCreate
+             (NotificationChannel importance HIGH + bunyi + getar); nama di sini
+             harus sama dengan CHANNEL_ID di MainActivity dan channel_id FCM. -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="sigap_alert" />

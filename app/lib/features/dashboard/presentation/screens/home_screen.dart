@@ -48,11 +48,18 @@ class HomeScreen extends StatefulWidget {
   /// berhasil, nilai ini ditimpa data sebenarnya.
   final bool initialEmergencyState;
 
+  /// Tab awal saat layar dibuka. 0: Beranda, 1: Peringatan, 2: Peta, 3: Keluarga.
+  ///
+  /// Dipakai saat pengguna mengetuk notifikasi gempa agar langsung mendarat di
+  /// tab Peringatan, bukan Beranda.
+  final int initialTab;
+
   const HomeScreen({
     super.key,
     this.userName = 'Warga Padang',
     this.initialTsunamiWarning = true,
     this.initialEmergencyState = false,
+    this.initialTab = 0,
   });
 
   @override
@@ -77,7 +84,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   // Interaktivitas & Status Pengguna
   bool _isSpeakingTts = false;
   bool _isSirenActive = false;
-  late final _weather = ApiClient().get('/api/weather/', requiresAuth: false);
+  /// Prakiraan cuaca Beranda; gagal jaringan menghasilkan null, bukan crash.
+  late final _weather = ApiClient()
+      .get('/api/weather/', requiresAuth: false)
+      .catchError((Object e) {
+    debugPrint('Gagal memuat cuaca: $e');
+    return null;
+  });
   Timer? _ttsSimulationTimer;
 
   // Animasi pulsing untuk badge darurat
@@ -89,6 +102,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     super.initState();
     _isEmergency = widget.initialEmergencyState;
     _hasTsunamiWarning = widget.initialTsunamiWarning;
+    _activeBottomNavIndex = widget.initialTab.clamp(0, 3);
 
     _refreshAlertStatus();
     _alertStatusTimer = Timer.periodic(

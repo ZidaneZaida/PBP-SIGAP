@@ -183,15 +183,20 @@ class AlertRepository {
     final params = <String, dynamic>{'status': status, 'page_size': 30};
     if (days != null) params['days'] = days;
 
-    final response = await _api.get(
-      ApiConfig.alerts,
-      queryParams: params,
-      requiresAuth: false,
-    );
+    try {
+      final response = await _api.get(
+        ApiConfig.alerts,
+        queryParams: params,
+        requiresAuth: false,
+      );
 
-    final results = extractResults(response);
-    if (results == null) return null;
-    return results.map(AlertItem.fromJson).whereType<AlertItem>().toList();
+      final results = extractResults(response);
+      if (results == null) return null;
+      return results.map(AlertItem.fromJson).whereType<AlertItem>().toList();
+    } catch (e) {
+      debugPrint('Gagal memuat daftar peringatan: $e');
+      return null;
+    }
   }
 
   /// Menerima amplop paginasi (`results` di level atas) maupun list di `data`.

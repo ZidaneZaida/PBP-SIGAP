@@ -86,6 +86,8 @@ Seluruh pekerjaan Fase 0–2 berikut **sudah diimplementasikan** (catatan: pada 
 
 ## 3. Keputusan Terbuka yang Wajib Dikonfirmasi ke User Sebelum Dieksekusi (`[NEEDS INPUT]`)
 
+> **Status 2026-12-06:** kelima pertanyaan di bawah sudah dijawab oleh §0 (keputusan final pameran) dan tidak lagi memblokir pekerjaan: Q1 tetap `sigap` (ganti ID ditunda ke v1.1), Q2 CARTO Basemaps, Q3 Firebase/Supabase/Brevo dibutuhkan sesuai `docs/setup-layanan-eksternal.md`, Q4 kontrol simulasi dikontrol flag `ENABLE_DEMO_CONTROLS`, Q5 Android + Web saja. Tabel ini dipertahankan sebagai catatan historis.
+
 Sebelum mengeksekusi tugas terkait, agen **WAJIB** meminta konfirmasi tertulis dari user untuk 5 item berikut (jangan menebak):
 
 | ID | Pertanyaan / Keputusan | Dampak pada Tugas |
@@ -210,9 +212,16 @@ Backend sudah siap di `backend/apps/notifications/fcm.py` dan endpoint `POST/DEL
 
 ---
 
-#### T5.4 (baru) Buat Channel `sigap_alert` di sisi Android
-- `firebase_messaging` tidak membuat channel secara otomatis; pesan latar belakang dengan `channel_id` yang belum ada akan memakai channel default dan kehilangan suara/getar.
-- Wajib membuat channel `sigap_alert` (`Importance.max`, `default_sound`) sebelum notifikasi pertama, mis. di `MainActivity.onCreate` atau saat `init()`. Belum dikerjakan.
+#### T5.4 Buat Channel `sigap_alert` di sisi Android — **SELESAI 2026-12-06 (Hari 3)**
+- `firebase_messaging` tidak membuat channel otomatis; pesan latar belakang dengan `channel_id` yang belum ada akan memakai channel default dan kehilangan suara/getar.
+- `app/android/app/src/main/kotlin/com/example/sigap/MainActivity.kt`: `onCreate` memanggil `ensureEmergencyChannel()` yang membuat `NotificationChannel("sigap_alert", "Peringatan Darurat SIGAP", IMPORTANCE_HIGH)` dengan bunyi bawaan, getar, dan `VISIBILITY_PUBLIC`. Aman dipanggil berulang.
+- Nama `sigap_alert` dipakai seragam di tiga tempat: `CHANNEL_ID` (Kotlin), `default_notification_channel_id` (manifest), dan `AndroidNotification(channel_id=...)` (`backend/apps/notifications/fcm.py`). Tes `test_fcm.py` mengunci nilai backend.
+
+#### T5.5 Sisa FCM yang sudah ditutup (Hari 3)
+- `PushNotificationService.init()` kini juga dipanggil dari `login_screen.dart` dan `register_screen.dart` setelah autentikasi sukses, sehingga pengguna yang baru masuk di sesi berjalan ikut terdaftar (sebelumnya hanya `main()` untuk sesi yang sudah ada).
+- Token FCM terakhir disimpan di `PushNotificationService._lastToken`; `unregisterCurrentToken()` memakainya lebih dulu agar keluar tidak menunggu stream `onRegistered` 5 detik lalu melewati `DELETE`.
+- `HomeScreen.initialTab` (0–3, dijepit) + `DashboardScreen` meneruskan parameter itu. `main.dart` memasang `PushNotificationService.onNotificationTap` yang membuka Beranda di tab Peringatan saat notifikasi diketuk.
+- Perbaikan bug ditemukan saat QA: `AlertRepository.fetchStatus()` membaca `response['data']` padahal `ApiClient` sudah membuka amplopnya — akibatnya `is_emergency` selalu `false`. Juga `_fetch()` (daftar peringatan) dan `_weather` (Beranda) kini menangkap galat jaringan sehingga layar tidak melempar exception ke UI.
 
 
 ### Sprint D (Fase 6) — Hardening Operasional Backend & Data Pameran

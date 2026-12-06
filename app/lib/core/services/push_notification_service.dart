@@ -21,6 +21,15 @@ class PushNotificationService {
 
   bool _initialized = false;
 
+  /// Token FCM terakhir yang berhasil diterima perangkat.
+  ///
+  /// Disimpan statis karena `unregisterCurrentToken` dipanggil saat keluar;
+  /// membaca ulang dari stream berisiko menunggu token yang tidak diputar ulang.
+  static String? _lastToken;
+
+  /// Token terakhir yang diketahui; null bila belum pernah diterima.
+  static String? get lastKnownToken => _lastToken;
+
   /// Dipanggil saat pengguna menekan notifikasi. Null bila belum dipasang.
   static void Function(RemoteMessage message)? onNotificationTap;
 
@@ -104,9 +113,15 @@ class PushNotificationService {
   }
 
   /// Token FCM perangkat ini; null bila belum tersedia atau Firebase mati.
+  ///
+  /// Memakai token yang sudah tersimpan agar keluar tidak menunggu stream;
+  /// hanya bila belum ada, menunggu `onRegistered` paling lama 5 detik.
   Future<String?> _currentToken() async {
+    final cached = _lastToken;
+    if (cached != null && cached.isNotEmpty) return cached;
     try {
-      return await FirebaseMessaging.instance.onRegistered.first
+      return await FirebaseMessaging.instance.onRegistered
+          .first
           .timeout(const Duration(seconds: 5));
     } catch (_) {
       return null;
@@ -115,6 +130,7 @@ class PushNotificationService {
 
   /// Mengirim satu token ke backend; gagal jaringan diabaikan dengan log.
   Future<void> _sendToken(String token) async {
+    _lastToken = token;
     try {
       await _client.post(
         ApiConfig.deviceToken,

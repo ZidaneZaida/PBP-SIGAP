@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'core/network/session_events.dart';
 import 'core/network/token_manager.dart';
 import 'core/services/push_notification_service.dart';
 import 'core/theme/app_colors.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
+import 'features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'features/splash/presentation/screens/splash_screen.dart';
 
 void main() async {
@@ -14,6 +16,7 @@ void main() async {
   final userName = user?['full_name'] as String? ?? 'Warga Padang';
 
   // Push FCM hanya untuk pengguna yang sudah masuk (endpoint butuh JWT).
+  // Pengguna yang baru masuk di sesi berjalan didaftarkan oleh layar Login.
   if (isLoggedIn) {
     unawaited(PushNotificationService().init());
   }
@@ -51,6 +54,22 @@ class _SigapAppState extends State<SigapApp> {
     _sessionSub = SessionEvents.instance.onExpired.listen((_) {
       _handleSessionExpired();
     });
+
+    // Ketuk notifikasi gempa => buka Beranda di tab Peringatan. Didaftarkan di
+    // sini (bukan di main) karena butuh navigator yang sudah terpasang.
+    PushNotificationService.onNotificationTap = _handleNotificationTap;
+    unawaited(PushNotificationService().init());
+  }
+
+  /// Membuka tab Peringatan saat pengguna mengetuk notifikasi gempa.
+  ///
+  /// Notifikasi hanya dikirim ke perangkat pengguna yang sudah masuk, sehingga
+  /// tombol mode darurat di layar login tetap dapat dipakai guest.
+  void _handleNotificationTap(RemoteMessage message) {
+    _navigatorKey.currentState?.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const DashboardScreen(initialTab: 1)),
+      (_) => false,
+    );
   }
 
   /// Mengarahkan pengguna ke layar Login saat refresh token sudah tidak berlaku.

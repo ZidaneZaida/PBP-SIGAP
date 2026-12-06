@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/validation/validators.dart';
 import '../../../dashboard/presentation/screens/dashboard_screen.dart';
@@ -96,6 +99,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
       if (!mounted) return;
       setState(() => _isLoading = false);
+
+      // Akun baru sudah menerima token saat registrasi; daftarkan FCM sekarang
+      // agar perangkat langsung berlangganan peringatan gempa.
+      unawaited(PushNotificationService().init());
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

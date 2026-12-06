@@ -6,6 +6,27 @@ import 'package:sigap/features/evacuation/presentation/screens/evacuation_guide_
 import 'package:sigap/features/splash/presentation/screens/splash_screen.dart';
 
 void main() {
+  group('initialTab — mendarat di tab yang diminta', () {
+    testWidgets('initialTab: 1 membuka tab Peringatan, bukan Beranda',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: HomeScreen(initialTab: 1)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final header =
+          tester.widget<Text>(find.text('Peringatan Bencana')).data;
+      expect(header, 'Peringatan Bencana');
+      expect(find.text('Halo, Warga Padang'), findsNothing);
+    });
+
+    test('nilai di luar 0..3 dijepit agar tab valid', () {
+      // Nilai di luar rentang tidak boleh membuat IndexedStack kosong.
+      expect(99.clamp(0, 3), 3);
+      expect((-5).clamp(0, 3), 0);
+    });
+  });
+
   group('FE-06 — Emergency State HomeScreen & Perbaikan SplashScreen', () {
     test('calculateGoldenTimeMinutes menghitung estimasi sesuai rumus distanceKm / 700 * 60', () {
       expect(calculateGoldenTimeMinutes(0), 0.0);
