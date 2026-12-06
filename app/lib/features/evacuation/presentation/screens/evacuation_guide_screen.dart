@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
@@ -12,6 +13,7 @@ import '../../data/padang_evacuation_data.dart';
 import '../../domain/evacuation_decision_engine.dart';
 import '../../domain/evacuation_models.dart';
 import '../widgets/evacuation_compass_card.dart';
+import '../../../../widgets/permission_rationale.dart';
 
 /// Layar FE-07: Smart Tsunami Evacuation & Golden Time Matrix Kota Padang.
 ///
@@ -172,6 +174,32 @@ class _EvacuationGuideScreenState extends State<EvacuationGuideScreen> {
     );
   }
 
+  /// Apakah izin lokasi belum pernah diberikan (tanpa memicu dialog sistem)?
+  ///
+  /// Hanya `denied` yang dianggap "belum diberi"; `deniedForever` dibiarkan ke
+  /// alur service yang sudah menampilkan pesan "Buka Pengaturan".
+  Future<bool> _locationNotYetGranted() async {
+    try {
+      return await Geolocator.checkPermission() == LocationPermission.denied;
+    } catch (_) {
+      // Platform tanpa geolocator (mis. web) — biarkan service menangani.
+      return false;
+    }
+  }
+
+  /// Menampilkan penjelasan izin lokasi; `true` bila pengguna mengizinkan.
+  Future<bool> _askLocationRationale() {
+    return showPermissionRationale(
+      context,
+      icon: Icons.my_location_rounded,
+      title: 'Izin Lokasi Diperlukan',
+      reason: 'Lokasi dipakai untuk menghitung jarak dan rute terdekat menuju '
+          'tempat evakuasi dari posisi Anda saat ini.',
+      dataNote: 'Lokasi hanya dipakai di perangkat untuk menghitung rute. '
+          'Tidak disimpan di server dan tidak dibagikan ke siapa pun.',
+    );
+  }
+
   Future<void> _refreshLocation({bool showFeedback = true}) async {
     if (_isLoadingLocation) return;
     if (showFeedback) {
@@ -181,6 +209,27 @@ class _EvacuationGuideScreenState extends State<EvacuationGuideScreen> {
     setState(() {
       _isLoadingLocation = true;
     });
+
+    // Status izin diketahui tanpa memicu dialog; jelaskan alasannya lebih dulu
+    // bila lokasi belum pernah diizinkan, agar dialog sistem tidak muncul
+    // tanpa konteks. Hanya pada pemanggilan yang dipicu pengguna — saat layar
+    // dibuka (auto) dialog tidak boleh muncul mendadak.
+    if (showFeedback && await _locationNotYetGranted()) {
+      if (!mounted) return;
+      final allowed = await _askLocationRationale();
+      if (!mounted) return;
+      if (!allowed) {
+        setState(() {
+          _isLoadingLocation = false;
+          _locationResult = EvacuationLocationResult.fallback(
+            permissionDenied: true,
+            statusMessage: 'Izin lokasi belum diberikan. Menggunakan perkiraan '
+                'Padang Barat; izinkan GPS agar jarak shelter akurat.',
+          );
+        });
+        return;
+      }
+    }
 
     final result = await _locationService.fetchCurrentLocation();
     if (!mounted) return;

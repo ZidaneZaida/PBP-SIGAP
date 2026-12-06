@@ -123,12 +123,14 @@ Agar pengerjaan fokus dan tidak melebar:
   - Aset ikon launcher Android (`mipmap-*`) & iOS (`Assets.xcassets/AppIcon.appiconset`) yang dibangkitkan dari `app/assets/logo_sigap.png` (mis. menggunakan `flutter_launcher_icons` di `dev_dependencies`, bukan ikon bawaan Flutter).
 - **Kriteria selesai:** Tidak ada lagi string `com.example.sigap` atau `"A new Flutter project."`; ikon aplikasi menampilkan logo SIGAP saat diinstal di perangkat.
 
-#### T3.2 Signing Rilis Android, R8/ProGuard & Build APK/AAB Release
-- **Target file:**
-  - `app/android/app/build.gradle.kts` (baca `android/key.properties` bila ada; **jangan** hardcode password keystore di Gradle dan pastikan `key.properties` & `*.jks`/`*.keystore` ada di `.gitignore`)
-  - `app/android/app/proguard-rules.pro` [NEW] (aturan keep untuk `flutter_secure_storage`, `sqflite`, `flutter_ble_peripheral`, `camera`, dan class model jika R8/minify diaktifkan)
-  - `docs/engineering/release-build-guide.md` [NEW] (opsional jika diperlukan, atau cukup dicatat di `docs/testing-online.md`: langkah membuat upload keystore dan perintah `flutter build apk --release --obfuscate --split-debug-info=...` & `flutter build appbundle --release`)
-- **Kriteria selesai:** `buildTypes.release` tidak lagi memakai `signingConfigs.getByName("debug")` secara diam-diam ketika `key.properties` tersedia; `flutter build apk --release` berhasil dan APK berjalan tanpa crash `ClassNotFoundException` akibat R8.
+#### T3.2 Signing Rilis Android, R8/ProGuard & Build APK/AAB Release — **SELESAI 2026-12-06**
+- `app/android/app/build.gradle.kts`: `signingConfigs.release` dibaca dari `android/key.properties` bila ada; bila tidak, build rilis jatuh ke keystore **debug** dan mencetak peringatan (tidak boleh diunggah ke store). `buildTypes.release` menyalakan `isMinifyEnabled=true` + `isShrinkResources=true` + `proguardFiles(proguard-android-optimize.txt, proguard-rules.pro)`.
+- `app/android/app/proguard-rules.pro` [NEW]: keep untuk flutter_secure_storage, sqflite, flutter_ble_peripheral, camera/androidx.camera, Firebase, permission_handler, geolocator, io.flutter; `-dontwarn` untuk Play Core deferred components (tidak dipakai) dan org.jetbrains.annotations.
+- `docs/testing-online.md`: bagian baru "Build Rilis APK/AAB Pameran (signing + R8)" — perintah `keytool`, isi `key.properties`, `flutter build apk --release --obfuscate --split-debug-info`, dan catatan ganti Application ID sebelum store.
+- **QA:** `flutter build apk --release` **sukses** (71.5 MB, R8 aktif). Dua kegagalan R8 ditemukan & diperbaiki lewat iterasi: (1) `import` di `.kts` harus paling atas sebelum `plugins`; (2) missing class Play Core → `-dontwarn`. `flutter analyze` bersih.
+
+Catatan: **T3.1 (ganti Application ID/ikon) tetap ditunda** sesuai §0 (nama belum final; Play menolak `com.example.sigap`, ID tak bisa diganti setelah rilis). Ikon launcher & ID dikerjakan saat nama final ditetapkan.
+
 
 #### T3.3 Pengelolaan Mode Simulasi Darurat yang Jujur untuk Pameran — **SELESAI 2026-12-06**
 - `app/lib/core/config/app_flags.dart` [NEW]: `AppFlags.enableDemoControls = bool.fromEnvironment('ENABLE_DEMO_CONTROLS')` (default `false`) + `AppFlags.simulationBannerText`.
@@ -146,13 +148,16 @@ Agar pengerjaan fokus dan tidak melebar:
 - `getInitialMessage()` dipindah ke `PushNotificationService.takeInitialMessage()` dan dipakai `SplashScreen._finishAndNavigate`, agar notifikasi cold-start tidak hilang tertimpa navigasi Splash.
 - Getter `lastKnownToken` dihapus (tidak dipakai).
 
-#### T3.4 Penjelasan Izin (Permission Rationale) & Kelengkapan Aksesibilitas UI
-- **Target file:**
-  - Layar yang meminta izin sensitif: `app/lib/features/evacuation/presentation/screens/evacuation_guide_screen.dart`, `app/lib/features/vision/presentation/screens/damage_camera_screen.dart`, `app/lib/features/emergency/presentation/screens/emergency_beacon_screen.dart`, `app/lib/widgets/location_picker.dart`.
-- **Perubahan:**
-  - Sebelum memicu dialog izin sistem Android/iOS untuk Lokasi, Kamera, dan Bluetooth, tampilkan dialog/sheet singkat berbahasa Indonesia yang menjelaskan **mengapa** izin dibutuhkan dan **data apa yang tidak dikirim** (terutama untuk Bluetooth Suar SOS yang 100% on-device).
-  - Audit seluruh `IconButton` di layar utama (`home_screen.dart`, `peringatan_screen.dart`, `peta_screen.dart`, `keluarga_screen.dart`) agar semuanya memiliki `tooltip`.
-- **Kriteria selesai:** Pengguna paham alasan setiap permintaan izin dan tidak ada `IconButton` tanpa `tooltip`.
+#### T3.4 Penjelasan Izin (Permission Rationale) & Kelengkapan Aksesibilitas UI — **SELESAI 2026-12-06**
+- `app/lib/widgets/permission_rationale.dart` [NEW]: `showPermissionRationale(context, icon:, title:, reason:, dataNote:)` — dialog Material berbahasa Indonesia yang menjelaskan **mengapa** izin dibutuhkan dan **data apa yang tidak dikirim**, dengan tombol `Izinkan` / `Nanti saja`.
+- Dipasang sebelum dialog izin sistem pada tiga titik:
+  - `evacuation_guide_screen.dart` (lokasi) — hanya pada pemanggilan yang dipicu pengguna (`showFeedback == true`), tidak saat layar dibuka otomatis.
+  - `damage_camera_screen.dart` (kamera Vision) — menegaskan foto tidak dikirim diam-diam; menolak tetap boleh memakai galeri.
+  - `emergency_beacon_screen.dart` (Bluetooth Suar SOS) — menegaskan suar 100% on-device.
+- `location_picker.dart` diperiksa: hanya pemilih titik di peta, tidak meminta izin, jadi tidak perlu rationale.
+- **Tooltip audit:** 10 `IconButton` tanpa `tooltip` diberi label pada `home_screen.dart` (pengaturan), `peringatan_screen.dart` (pengaturan, tutup panduan), `peta_screen.dart` (filter, pengaturan, hapus pencarian, perbesar, perkecil, tutup), dan `keluarga_screen.dart` (tutup). Audit skrip: 0 sisa.
+- **Test:** `test/permission_rationale_test.dart` [NEW] 3 tes (isi dialog, `Izinkan` → true, `Nanti saja` → false). `fe09_emergency_beacon_screen_test.dart` diberi helper `tapAllowBle`. `fe07_evacuation_guide_test.dart` tetap lulus (rationale di-skip pada pemanggilan otomatis).
+- **QA:** `flutter analyze` bersih; `flutter test` **117 lulus / 1 dilewati**; `flutter build apk --debug` sukses; `manage.py test` 97 OK (dijalankan 3x, satu run awal gagal acak karena race pada data seed lalu lulus konsisten).
 
 ---
 

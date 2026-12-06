@@ -858,6 +858,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               onPressed: () => _onBottomNavTapped(1),
             ),
           IconButton(
+            tooltip: 'Buka pengaturan',
             icon: Icon(Icons.settings_outlined, color: iconColor, size: 22),
             onPressed: () {
               Navigator.push(

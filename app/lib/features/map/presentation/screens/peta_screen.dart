@@ -605,6 +605,7 @@ class _PetaScreenState extends State<PetaScreen>
             ),
           ),
           IconButton(
+            tooltip: 'Filter peta',
             icon: const Icon(
               Icons.tune_rounded,
               color: AppColors.primaryDark,
@@ -625,6 +626,7 @@ class _PetaScreenState extends State<PetaScreen>
             },
           ),
           IconButton(
+            tooltip: 'Buka pengaturan',
             icon: const Icon(
               Icons.settings_outlined,
               color: AppColors.primaryDark,
@@ -851,6 +853,7 @@ class _PetaScreenState extends State<PetaScreen>
                 ),
                 suffixIcon: _searchController.text.isNotEmpty
                     ? IconButton(
+                        tooltip: 'Hapus pencarian',
                         icon: const Icon(Icons.clear_rounded, size: 20),
                         onPressed: () {
                           _searchController.clear();
@@ -1029,6 +1032,7 @@ class _PetaScreenState extends State<PetaScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
+                  tooltip: 'Perbesar peta',
                   icon: const Icon(
                     Icons.add_rounded,
                     color: AppColors.primaryDark,
@@ -1043,6 +1047,7 @@ class _PetaScreenState extends State<PetaScreen>
                 ),
                 Container(height: 1, width: 28, color: AppColors.borderLight),
                 IconButton(
+                  tooltip: 'Perkecil peta',
                   icon: const Icon(
                     Icons.remove_rounded,
                     color: AppColors.primaryDark,
@@ -1118,6 +1123,7 @@ class _PetaScreenState extends State<PetaScreen>
               ),
             ),
             IconButton(
+              tooltip: 'Tutup',
               icon: const Icon(
                 Icons.close_rounded,
                 color: Colors.white,

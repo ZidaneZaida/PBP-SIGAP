@@ -325,6 +325,7 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
                       ),
                     ),
                     IconButton(
+                      tooltip: 'Tutup',
                       icon: const Icon(
                         Icons.close_rounded,
                         color: AppColors.textSlate,

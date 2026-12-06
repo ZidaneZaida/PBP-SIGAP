@@ -239,3 +239,47 @@ Beranda → **AKTIFKAN SUAR SOS OFFLINE**:
    DATABASE_URL='...' ./server-django/bin/python manage.py shell -c \
      "from apps.damage_assessment.models import DamageReport; print(DamageReport.objects.count())"
    ```
+
+---
+
+## Build Rilis APK/AAB Pameran (signing + R8)
+
+Rilis produksi/pameran memakai keystore upload sendiri. Tanpa `key.properties`,
+build rilis tetap jalan dengan keystore DEBUG dan **tidak boleh diunggah ke Play Store**.
+
+### 1. Buat upload keystore (sekali saja, simpan baik-baik)
+
+```bash
+keytool -genkey -v -keystore ~/sigap-upload.jks -storetype JKS \
+  -keyalg RSA -keysize 2048 -validity 10000 -alias sigap
+```
+
+### 2. Buat `app/android/key.properties` (JANGAN di-commit)
+
+```properties
+storePassword=PASSWORD_ANDA
+keyPassword=PASSWORD_ANDA
+keyAlias=sigap
+storeFile=/path/absolut/ke/../sigap-upload.jks
+```
+
+### 3. Build
+
+```bash
+# APK rilis untuk dipasang langsung (pameran)
+flutter build apk --release --obfuscate --split-debug-info=build/symbols \
+  --dart-define=API_BASE_URL=https://pbp-sigap.vercel.app \
+  --dart-define=ENABLE_DEMO_CONTROLS=true
+
+# AAB untuk Play Store (nama final wajib diganti dulu)
+flutter build appbundle --release --obfuscate --split-debug-info=build/symbols
+```
+
+Simpan folder `build/symbols` — dibutuhkan untuk membaca stack trace hasil obfuscation.
+
+### 4. Catatan
+- `proguard-rules.pro` sudah memuat aturan keep untuk flutter_secure_storage, sqflite,
+  flutter_ble_peripheral, camera, Firebase, permission_handler, geolocator, plus `-dontwarn`
+  Play Core (deferred components tidak dipakai).
+- Sebelum publikasi store: ganti Application ID (`com.example.sigap` ditolak Play Store),
+  buat ulang `google-services.json` untuk ID final, lalu build AAB ulang.

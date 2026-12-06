@@ -20,6 +20,7 @@ import 'package:sigap/features/evacuation/data/evacuation_location_service.dart'
 import '../../data/beacon_device.dart';
 import '../../domain/beacon_models.dart';
 import '../emergency_beacon_controller.dart';
+import '../../../../widgets/permission_rationale.dart';
 
 class EmergencyBeaconScreen extends StatefulWidget {
   /// Lokasi terakhir yang tercatat (opsional) untuk ditampilkan ke pengguna.
@@ -121,6 +122,27 @@ class _EmergencyBeaconScreenState extends State<EmergencyBeaconScreen> {
     final result = await action();
     if (!mounted) return;
     _showMessage(result.message, isError: !result.ok);
+  }
+
+  /// Menyalakan/mematikan Suar BLE.
+  ///
+  /// Izin Bluetooth dijelaskan lebih dulu, menegaskan bahwa suara SOS bersifat
+  /// 100% di perangkat dan tidak mengirim data ke server.
+  Future<void> _toggleBleWithRationale() async {
+    final state = _controller.state;
+    if (!state.bleActive && state.bleCapability != BeaconCapability.unsupported) {
+      final allowed = await showPermissionRationale(
+        context,
+        icon: Icons.bluetooth_rounded,
+        title: 'Izin Bluetooth Diperlukan',
+        reason: 'Bluetooth dipakai agar perangkat di sekitar dapat menemukan '
+            'suar darurat Anda.',
+        dataNote: 'Suar SOS sepenuhnya bekerja di perangkat. Tidak ada data '
+            'yang dikirim ke server maupun ke pihak ketiga.',
+      );
+      if (!mounted || !allowed) return;
+    }
+    await _run(_controller.toggleBle);
   }
 
   void _showMessage(String message, {bool isError = false}) {
@@ -261,7 +283,7 @@ class _EmergencyBeaconScreenState extends State<EmergencyBeaconScreen> {
                   : 'Pancarkan sinyal Bluetooth agar tim SAR mendeteksi keberadaan Anda.',
               active: state.bleActive,
               enabled: state.bleCapability != BeaconCapability.unsupported,
-              onPressed: () => _run(_controller.toggleBle),
+              onPressed: () => _toggleBleWithRationale(),
               trailingLabel: state.bleActive ? 'MATIKAN' : 'AKTIFKAN',
             ),
             const SizedBox(height: 12),

@@ -19,6 +19,16 @@ void main() {
     await tester.pump();
   }
 
+  /// Menekan tombol yang memicu dialog penjelasan izin Bluetooth.
+  Future<void> tapAllowBle(WidgetTester tester) async {
+    await tester.tap(find.text('AKTIFKAN').first);
+    await tester.pumpAndSettle();
+    if (find.text('Izinkan').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Izinkan'));
+      await tester.pumpAndSettle();
+    }
+  }
+
   testWidgets('layar menampilkan tiga saluran suar dan status awal', (
     tester,
   ) async {
@@ -53,8 +63,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('AKTIFKAN').first);
-    await tester.pump();
+    await tapAllowBle(tester);
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('1 saluran suar aktif'), findsOneWidget);
@@ -90,8 +99,7 @@ void main() {
         lastLocation: const BeaconLastLocation(-0.9492, 100.3542),
       ),
     );
-    await tester.tap(find.text('AKTIFKAN').first);
-    await tester.pump();
+    await tapAllowBle(tester);
     expect(device.bleAdvertising, isTrue);
 
     await tester.pumpWidget(const SizedBox());

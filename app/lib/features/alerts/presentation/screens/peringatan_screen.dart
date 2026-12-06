@@ -318,6 +318,7 @@ class _PeringatanScreenState extends State<PeringatanScreen> {
 
           // Tombol Pengaturan
           IconButton(
+            tooltip: 'Buka pengaturan',
             icon: const Icon(Icons.settings_outlined, color: AppColors.primaryDark, size: 22),
             onPressed: () {
               Navigator.push(
@@ -1017,6 +1018,7 @@ class _PeringatanScreenState extends State<PeringatanScreen> {
                     ),
                   ),
                   IconButton(
+                    tooltip: 'Tutup panduan',
                     icon: const Icon(Icons.close_rounded),
                     onPressed: () => Navigator.pop(ctx),
                   ),

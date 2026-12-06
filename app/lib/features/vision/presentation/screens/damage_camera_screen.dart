@@ -12,7 +12,7 @@ import '../../data/vision_device_service.dart';
 import '../../domain/damage_classifier.dart';
 import '../../domain/models/damage_models.dart';
 import 'damage_preview_screen.dart';
-
+import '../../../../widgets/permission_rationale.dart';
 /// Halaman Kamera Pemindaian SIGAP-Vision (`DamageCameraScreen`).
 ///
 /// Menyediakan:
@@ -115,6 +115,21 @@ class _DamageCameraScreenState extends State<DamageCameraScreen>
     var cameraPerm = await _deviceService.checkCameraPermission();
 
     if (cameraPerm == VisionPermissionState.denied) {
+      // Jelaskan alasan izin sebelum dialog sistem muncul; hanya sekali saat
+      // izin belum pernah diberikan agar tidak mengganggu setiap pembukaan.
+      if (!mounted) return;
+      final allowed = await _askCameraRationale();
+      if (!mounted) return;
+      if (!allowed) {
+        setState(() {
+          _cameraPermission = cameraPerm;
+          _galleryPermission = galleryPerm;
+          _isInitializing = false;
+          _cameraError =
+              'Izin kamera belum diberikan. Anda tetap dapat memilih foto dari galeri.';
+        });
+        return;
+      }
       cameraPerm = await _deviceService.requestCameraPermission();
     }
 
@@ -223,6 +238,22 @@ class _DamageCameraScreenState extends State<DamageCameraScreen>
             'Kamera perangkat gagal dibuka. Coba muat ulang atau pilih foto dari galeri.';
       });
     }
+  }
+
+  /// Menjelaskan alasan izin kamera sebelum dialog izin sistem tampil.
+  ///
+  /// Memakai dialog aplikasi agar pengguna tahu data foto tidak dikirim ke
+  /// server tanpa persetujuan; pengguna boleh menolak dan tetap memakai galeri.
+  Future<bool> _askCameraRationale() {
+    return showPermissionRationale(
+      context,
+      icon: Icons.camera_alt_rounded,
+      title: 'Izin Kamera Diperlukan',
+      reason: 'Kamera dipakai untuk memotret kerusakan bangunan yang akan '
+          'dianalisis tingkat kerusakannya di perangkat ini.',
+      dataNote: 'Foto hanya diproses setelah Anda menekan "Analisis" dan '
+          'menyimpan laporan. Tidak ada foto yang dikirim diam-diam.',
+    );
   }
 
   Future<void> _requestCameraPermissionAgain() async {
