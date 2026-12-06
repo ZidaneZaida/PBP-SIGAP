@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:sigap/core/config/app_flags.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/features/alerts/data/alert_repository.dart';
@@ -31,6 +32,13 @@ class PeringatanScreen extends StatefulWidget {
   /// dapat diisi tiruan saat pengujian widget.
   final AlertRepository? alertRepository;
 
+  /// Menampilkan kontrol simulasi darurat (switcher header dan tombol
+  /// "Simulasikan Peringatan Darurat").
+  ///
+  /// Default mengikuti [AppFlags.enableDemoControls] agar build produksi tidak
+  /// punya pemicu peringatan palsu. Parameter eksplisit dipakai oleh tes.
+  final bool showDemoControls;
+
   const PeringatanScreen({
     super.key,
     this.onNavigateToDashboard,
@@ -40,6 +48,7 @@ class PeringatanScreen extends StatefulWidget {
     this.initialEmergencyState = false,
     this.embedded = false,
     this.alertRepository,
+    this.showDemoControls = AppFlags.enableDemoControls,
   });
 
   @override
@@ -261,10 +270,15 @@ class _PeringatanScreenState extends State<PeringatanScreen> {
             ),
           ),
 
-          // Switcher Kondisi Dinamis (Mode Aman <-> Simulasi Darurat)
-          GestureDetector(
-            onTap: _toggleEmergencyMode,
-            child: Container(
+          // Switcher Kondisi Dinamis (Mode Aman <-> Simulasi Darurat).
+          // Hanya untuk build demo; di build produksi tidak boleh ada tombol
+          // yang bisa memicu tampilan darurat palsu.
+          if (widget.showDemoControls)
+            Tooltip(
+              message: 'Ubah tampilan mode darurat (simulasi pameran)',
+              child: GestureDetector(
+                onTap: _toggleEmergencyMode,
+                child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
                 color: _isEmergency ? const Color(0xFFFEE2E2) : AppColors.mintAccent,
@@ -287,7 +301,7 @@ class _PeringatanScreenState extends State<PeringatanScreen> {
                   ),
                   const SizedBox(width: 5),
                   Text(
-                    _isEmergency ? 'Mode: Darurat' : 'Mode: Aman',
+                    _isEmergency ? 'Mode: Simulasi' : 'Mode: Aman',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
@@ -297,7 +311,8 @@ class _PeringatanScreenState extends State<PeringatanScreen> {
                 ],
               ),
             ),
-          ),
+              ),
+            ),
 
           const SizedBox(width: 6),
 
@@ -433,31 +448,37 @@ class _PeringatanScreenState extends State<PeringatanScreen> {
           const SizedBox(height: 14),
           _buildHistorySectionHeader(),
           if (_showHistory) _buildHistoryList(),
-          const SizedBox(height: 20),
-          OutlinedButton.icon(
-            onPressed: _toggleEmergencyMode,
-            icon: const Icon(
-              Icons.warning_amber_rounded,
-              size: 18,
-              color: Color(0xFFDC2626),
-            ),
-            label: Text(
-              'Simulasikan Peringatan Darurat',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w800,
-                color: const Color(0xFFDC2626),
+          // Tombol simulasi hanya ada pada build demo pameran.
+          if (widget.showDemoControls) ...[
+            const SizedBox(height: 20),
+            Tooltip(
+              message: 'Tampilkan mode darurat untuk demonstrasi (data contoh)',
+              child: OutlinedButton.icon(
+                onPressed: _toggleEmergencyMode,
+                icon: const Icon(
+                  Icons.warning_amber_rounded,
+                  size: 18,
+                  color: Color(0xFFDC2626),
+                ),
+                label: Text(
+                  'Simulasikan Peringatan Darurat',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFFDC2626),
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  side: const BorderSide(color: Color(0xFFEF4444), width: 1.2),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  backgroundColor: const Color(0xFFFEF2F2),
+                ),
               ),
             ),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              side: const BorderSide(color: Color(0xFFEF4444), width: 1.2),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              backgroundColor: const Color(0xFFFEF2F2),
-            ),
-          ),
+          ],
         ],
       ),
     );

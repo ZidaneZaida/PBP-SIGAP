@@ -55,10 +55,11 @@ class _SigapAppState extends State<SigapApp> {
       _handleSessionExpired();
     });
 
-    // Ketuk notifikasi gempa => buka Beranda di tab Peringatan. Didaftarkan di
-    // sini (bukan di main) karena butuh navigator yang sudah terpasang.
+    // Ketuk notifikasi gempa => buka Beranda di tab Peringatan. Hanya memasang
+    // handler; Firebase diinisialisasi di `main()` untuk pengguna yang sudah
+    // masuk atau oleh layar Login/Register setelah autentikasi, agar tamu tidak
+    // diminta izin notifikasi.
     PushNotificationService.onNotificationTap = _handleNotificationTap;
-    unawaited(PushNotificationService().init());
   }
 
   /// Membuka tab Peringatan saat pengguna mengetuk notifikasi gempa.

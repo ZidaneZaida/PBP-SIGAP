@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:sigap/core/config/app_flags.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/features/alerts/data/alert_repository.dart';
@@ -54,12 +55,25 @@ class HomeScreen extends StatefulWidget {
   /// tab Peringatan, bukan Beranda.
   final int initialTab;
 
+  /// Menampilkan kontrol simulasi darurat (pill header, badge tsunami, tombol
+  /// simulasi di tab Peringatan).
+  ///
+  /// Default mengikuti [AppFlags.enableDemoControls] agar build produksi tidak
+  /// punya pemicu peringatan palsu. Parameter eksplisit dipakai oleh tes.
+  final bool showDemoControls;
+
+  /// Sumber status darurat. Null berarti `AlertRepository.instance`;
+  /// dapat diisi tiruan saat pengujian widget.
+  final AlertRepository? alertRepository;
+
   const HomeScreen({
     super.key,
     this.userName = 'Warga Padang',
     this.initialTsunamiWarning = true,
     this.initialEmergencyState = false,
     this.initialTab = 0,
+    this.showDemoControls = AppFlags.enableDemoControls,
+    this.alertRepository,
   });
 
   @override
@@ -75,6 +89,19 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   /// Status darurat dari backend; null selama pemuatan pertama.
   AlertStatus? _alertStatus;
+
+  /// Sumber status darurat; bisa diganti saat pengujian widget.
+  late final AlertRepository _alertRepository =
+      widget.alertRepository ?? AlertRepository.instance;
+
+  /// Mode darurat aktif berasal dari simulasi lokal (bukan data BMKG).
+  ///
+  /// Dipakai untuk menampilkan pita "MODE SIMULASI — BUKAN PERINGATAN BMKG
+  /// ASLI". Selalu false bila mode darurat dipicu backend.
+  bool _isSimulated = false;
+
+  /// Peringatan dari backend yang sedang ditampilkan; null bila tidak ada.
+  AlertItem? get _currentAlert => _alertStatus?.alert;
   Timer? _alertStatusTimer;
 
   // Golden Time Countdown (Revisi Zidan Bagian 2.2.A & 7.2)
@@ -138,13 +165,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   /// Saat gagal dimuat, status darurat sebelumnya dipertahankan: lebih aman
   /// tetap waspada daripada kembali ke "aman" hanya karena jaringan putus.
   Future<void> _refreshAlertStatus() async {
-    final status = await AlertRepository.instance.fetchStatus();
+    final status = await _alertRepository.fetchStatus();
     if (!mounted || !status.available) return;
 
     setState(() {
       _alertStatus = status;
       if (status.isEmergency && !_isEmergency) {
         _isEmergency = true;
+        _isSimulated = false;
         _syncGoldenTimeTimer(resetDuration: true);
       } else if (!status.isEmergency && _isEmergency) {
         _isEmergency = false;
@@ -199,10 +227,40 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     return '$minutes:$seconds';
   }
 
+  /// Judul kartu darurat: judul peringatan server, atau judul simulasi.
+  ///
+  /// Tidak pernah mengarang magnitudo saat peringatan asli tidak tersedia;
+  /// bila belum ada data, ditulis apa adanya agar warga tidak membaca angka
+  /// palsu.
+  String _emergencyHeadline() {
+    final alert = _currentAlert;
+    if (alert != null) return alert.title;
+    if (_isSimulated) return '[SIMULASI] Gempa M 6.0 — Kota Padang';
+    return 'Peringatan darurat aktif';
+  }
+
+  /// Baris lokasi/kedalaman dari data server, atau penanda simulasi.
+  String _emergencyVicinityLine() {
+    final alert = _currentAlert;
+    if (alert == null) {
+      return _isSimulated
+          ? 'Simulasi · bukan peringatan BMKG'
+          : 'Detail peringatan belum dapat dimuat';
+    }
+
+    final parts = <String>[];
+    if (alert.affectedArea.isNotEmpty) parts.add(alert.affectedArea);
+    if (alert.depthKm != null) parts.add('Kedalaman ${alert.depthKm} km');
+    return parts.isEmpty ? 'Wilayah belum dilaporkan' : parts.join(' · ');
+  }
+
   void _toggleEmergencyState() {
     HapticFeedback.mediumImpact();
     setState(() {
       _isEmergency = !_isEmergency;
+      // Toggle lokal selalu berarti simulasi; data backend tetap yang terakhir
+      // diterima sampai penyegaran berikutnya.
+      _isSimulated = _isEmergency;
       if (!_isEmergency) {
         _isSpeakingTts = false;
         _isSirenActive = false;
@@ -225,6 +283,19 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         behavior: SnackBarBehavior.floating,
       ),
     );
+  }
+
+  /// Naskah "Bacakan" dari data peringatan asli (atau penanda simulasi).
+  String _ttsAlertText() {
+    final alert = _currentAlert;
+    final sumber = _isSimulated || alert == null
+        ? 'Peringatan simulasi, bukan peringatan BMKG.'
+        : 'Peringatan ${alert.sourceName ?? 'BMKG'}: ${alert.title}, '
+            '${alert.affectedArea}.';
+    final tsunami = _hasTsunamiWarning
+        ? 'Berpotensi tsunami. Segera jauhi pantai!'
+        : 'Tidak berpotensi tsunami.';
+    return '🔊 "$sumber $tsunami"';
   }
 
   void _toggleTsunamiWarning() {
@@ -262,7 +333,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  '🔊 "Peringatan Dini: Gempa M 6.0, Jarak 14 km dari lokasi Anda. ${_hasTsunamiWarning ? "Berpotensi Tsunami. Segera jauhi pantai!" : "Tidak Berpotensi Tsunami."}"',
+                  _ttsAlertText(),
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
@@ -519,7 +590,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   // Tab 0: Beranda
                   _buildHomeBodyContent(),
                   // Tab 1: Peringatan (Embedded)
-                  const PeringatanScreen(embedded: true),
+                  PeringatanScreen(
+                    embedded: true,
+                    showDemoControls: widget.showDemoControls,
+                  ),
                   // Tab 2: Peta Siaga (Embedded)
                   const PetaScreen(embedded: true),
                   // Tab 3: Keluarga (Embedded)
@@ -544,6 +618,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // 0. Pita simulasi: wajib terlihat agar darurat buatan tidak
+          //    disalahartikan sebagai peringatan BMKG.
+          if (_isEmergency && _isSimulated) ...[
+            _buildSimulationBanner(),
+            const SizedBox(height: 12),
+          ],
+
           // 1. KARTU STATUS UTAMA (Dynamic State UI)
           _buildMainStatusCard(),
 
@@ -716,10 +797,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ),
           ),
 
-          // Pill Toggle State Management (Kondisi Aman vs Kondisi Darurat)
-          GestureDetector(
-            onTap: _toggleEmergencyState,
-            child: Container(
+          // Pill Toggle State Management (Kondisi Aman vs Kondisi Darurat).
+          // Hanya bisa diketuk pada build demo; di build lain ini indikator
+          // status biasa agar tidak ada pemicu gempa palsu bagi pengguna umum.
+          Tooltip(
+            message: widget.showDemoControls
+                ? 'Uji mode darurat (simulasi pameran)'
+                : (_isEmergency
+                    ? 'Status darurat sedang aktif'
+                    : 'Status Kota Padang saat ini'),
+            child: GestureDetector(
+              onTap: widget.showDemoControls ? _toggleEmergencyState : null,
+              child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: _isEmergency ? const Color(0xFFFEE2E2) : AppColors.mintAccent,
@@ -742,7 +831,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    _isEmergency ? 'Mode: Darurat' : 'Beranda',
+                    _isEmergency
+                        ? (widget.showDemoControls
+                            ? 'Mode: Simulasi'
+                            : 'Mode: Darurat')
+                        : 'Beranda',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
@@ -751,6 +844,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   ),
                 ],
               ),
+            ),
             ),
           ),
 
@@ -803,6 +897,40 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       return Card(child: ListTile(title: const Text('Prakiraan cuaca · BMKG'),
         subtitle: Text(d is Map ? '${d['area']} · ${d['time']} (WIB)\n${d['description']} · ${d['temperature']} °C · Kelembapan ${d['humidity']}% · Angin ${d['wind']} km/jam' : snapshot.connectionState == ConnectionState.waiting ? 'Memuat prakiraan…' : 'Prakiraan belum tersedia.')));
     });
+
+  /// Pita penanda bahwa mode darurat berasal dari simulasi lokal.
+  Widget _buildSimulationBanner() {
+    return Semantics(
+      container: true,
+      label: AppFlags.simulationBannerText,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF3C7),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFF59E0B), width: 1.2),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.science_outlined,
+                size: 16, color: Color(0xFF92400E)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                AppFlags.simulationBannerText,
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF92400E),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _buildSafeEducationBanner() {
     return Container(
@@ -958,9 +1086,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
           const SizedBox(height: 12),
 
-          // Teks Judul Tegas (misal: "Gempa Bumi M 6.0")
+          // Teks Judul Tegas: judul peringatan dari server (BMKG/BPBD), atau
+          // judul [SIMULASI] saat mode darurat dipicu tombol demo.
           Text(
-            'Gempa Bumi M 6.0',
+            _emergencyHeadline(),
             style: GoogleFonts.plusJakartaSans(
               fontSize: 22,
               fontWeight: FontWeight.w900,
@@ -971,7 +1100,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
           const SizedBox(height: 6),
 
-          // Info Wajib: "Jarak dari lokasi Anda: 14 km"
+          // Info Wajib: jarak & kedalaman sesuai data server. Jarak dari lokasi
+          // pengguna tidak ditampilkan karena aplikasi tidak menghitungnya.
           Row(
             children: [
               const Icon(
@@ -980,12 +1110,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 color: Color(0xFFDC2626),
               ),
               const SizedBox(width: 5),
-              Text(
-                'Jarak dari lokasi Anda: 14 km',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFFDC2626),
+              Expanded(
+                child: Text(
+                  _emergencyVicinityLine(),
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFFDC2626),
+                  ),
                 ),
               ),
             ],
@@ -994,10 +1126,16 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           const SizedBox(height: 12),
 
           // WAJIB ADA DI KARTU DARURAT: Badge besar penanda tsunami
-          // ("🚨 BERPOTENSI TSUNAMI" atau "✅ TIDAK BERPOTENSI TSUNAMI")
-          GestureDetector(
-            onTap: _toggleTsunamiWarning,
-            child: Container(
+          // ("🚨 BERPOTENSI TSUNAMI" atau "✅ TIDAK BERPOTENSI TSUNAMI").
+          // Hanya simulasi yang boleh membaliknya; saat darurat asli badge
+          // mengikuti data BMKG agar warga tidak salah membaca.
+          Tooltip(
+            message: widget.showDemoControls
+                ? 'Ubah status potensi tsunami (simulasi pameran)'
+                : 'Status potensi tsunami dari peringatan BMKG',
+            child: GestureDetector(
+              onTap: widget.showDemoControls ? _toggleTsunamiWarning : null,
+              child: Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
               decoration: BoxDecoration(
@@ -1040,12 +1178,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 ],
               ),
             ),
+            ),
           ),
 
           const SizedBox(height: 12),
 
           // Format Bullet/Poin Ringkas (Jangan pakai paragraf panjang)
-          _buildBulletPoint('Episentrum: 14 km Barat Daya Padang (Kedalaman 10 km)'),
+          _buildBulletPoint(
+            _isSimulated || _currentAlert == null
+                ? 'Episentrum: simulasi pameran (data contoh)'
+                : 'Episentrum: ${_currentAlert!.affectedArea}'
+                    '${_currentAlert!.depthKm != null ? ' (Kedalaman ${_currentAlert!.depthKm} km)' : ''}',
+          ),
           const SizedBox(height: 4),
           _buildBulletPoint('Arahan: Segera jauhi pesisir pantai & muara Batang Arau'),
           const SizedBox(height: 4),

@@ -19,7 +19,12 @@ class PushNotificationService {
 
   final ApiClient _client;
 
-  bool _initialized = false;
+  /// Sudah pernah menginisialisasi Firebase di proses ini.
+  ///
+  /// Statis karena setiap pemanggil membuat instance baru; bila instance,
+  /// `onRegistered`/`onMessageOpenedApp` terpasang berkali-kali sehingga token
+  /// terkirim dobel dan navigasi dari notifikasi terjadi dua kali.
+  static bool _initialized = false;
 
   /// Token FCM terakhir yang berhasil diterima perangkat.
   ///
@@ -27,21 +32,23 @@ class PushNotificationService {
   /// membaca ulang dari stream berisiko menunggu token yang tidak diputar ulang.
   static String? _lastToken;
 
-  /// Token terakhir yang diketahui; null bila belum pernah diterima.
-  static String? get lastKnownToken => _lastToken;
-
   /// Dipanggil saat pengguna menekan notifikasi. Null bila belum dipasang.
   static void Function(RemoteMessage message)? onNotificationTap;
 
   /// Inisialisasi Firebase, meminta izin notifikasi, lalu mendaftarkan token.
   ///
   /// Aman dipanggil berkali-kali dan di semua platform; hanya Android yang
-  /// didukung untuk push pada milestone pameran.
+  /// didukung untuk push pada milestone pameran. Panggilan ulang setelah logout
+  /// akan mendaftarkan token lagi tanpa memasang listener ganda.
   Future<void> init() async {
-    if (_initialized) return;
-    _initialized = true;
-
     if (kIsWeb || !Platform.isAndroid) return;
+
+    if (_initialized) {
+      // Proses sudah siap; hanya perlu mendaftarkan token untuk sesi saat ini.
+      await registerCurrentToken();
+      return;
+    }
+    _initialized = true;
 
     try {
       await Firebase.initializeApp();
@@ -52,10 +59,6 @@ class PushNotificationService {
         debugPrint('Izin notifikasi ditolak; push gempa tidak akan tampil.');
         return;
       }
-
-      // Pesan yang dibuka dari latar belakang (aplikasi sebelumnya mati).
-      final initial = await messaging.getInitialMessage();
-      if (initial != null) onNotificationTap?.call(initial);
 
       FirebaseMessaging.onMessageOpenedApp.listen(
         (message) => onNotificationTap?.call(message),
@@ -69,7 +72,25 @@ class PushNotificationService {
         await _sendToken(token);
       });
     } catch (e) {
+      // Firebase tidak siap (mis. tanpa `google-services.json`); izinkan
+      // percobaan ulang pada pemanggilan berikutnya.
+      _initialized = false;
       debugPrint('Firebase/FCM tidak aktif: $e');
+    }
+  }
+
+  /// Pesan notifikasi yang membuka aplikasi dari kondisi mati (cold start).
+  ///
+  /// Dipanggil layar Splash setelah navigator siap: bila diambil lebih awal,
+  /// rute tujuan ditimpa oleh navigasi Splash. Selalu null bila Firebase mati.
+  static Future<RemoteMessage?> takeInitialMessage() async {
+    if (kIsWeb || !Platform.isAndroid) return null;
+    if (Firebase.apps.isEmpty) return null;
+    try {
+      return await FirebaseMessaging.instance.getInitialMessage();
+    } catch (e) {
+      debugPrint('Gagal membaca notifikasi pembuka: $e');
+      return null;
     }
   }
 

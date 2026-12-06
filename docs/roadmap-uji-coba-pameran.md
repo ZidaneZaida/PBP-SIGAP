@@ -130,14 +130,21 @@ Agar pengerjaan fokus dan tidak melebar:
   - `docs/engineering/release-build-guide.md` [NEW] (opsional jika diperlukan, atau cukup dicatat di `docs/testing-online.md`: langkah membuat upload keystore dan perintah `flutter build apk --release --obfuscate --split-debug-info=...` & `flutter build appbundle --release`)
 - **Kriteria selesai:** `buildTypes.release` tidak lagi memakai `signingConfigs.getByName("debug")` secara diam-diam ketika `key.properties` tersedia; `flutter build apk --release` berhasil dan APK berjalan tanpa crash `ClassNotFoundException` akibat R8.
 
-#### T3.3 Pengelolaan Mode Simulasi Darurat yang Jujur untuk Pameran *(butuh Q4)*
-- **Masalah saat ini:** Di `app/lib/features/dashboard/presentation/screens/home_screen.dart` (baris ~143 & ~655) terdapat pill header `'Beranda'` yang bila diketuk langsung menyalakan simulasi gempa M 6.0 + tsunami, dan di `app/lib/features/alerts/presentation/screens/peringatan_screen.dart` (baris ~445) ada tombol `'Simulasikan Peringatan Darurat'`. Pada rilis umum, tombol ini bisa memicu kepanikan bila diketuk tidak sengaja; pada pameran, fitur simulasi justru dibutuhkan untuk demonstrasi.
-- **Solusi yang direkomendasikan:**
-  - Buat flag compile-time di `app/lib/core/config/app_flags.dart` [NEW]: `static const bool enableDemoControls = bool.fromEnvironment('ENABLE_DEMO_CONTROLS', defaultValue: false);`.
-  - Saat `enableDemoControls == true` (untuk build pameran/uji coba): tampilkan tombol/pill simulasi dengan label eksplisit **`Simulasi Darurat`** (bukan `'Beranda'`) dan pasang pita/banner **`MODE SIMULASI — BUKAN PERINGATAN BMKG ASLI`** selama mode simulasi aktif.
-  - Saat `enableDemoControls == false` (build rilis produksi): sembunyikan kontrol simulasi dari UI publik.
-  - Perbarui test di `app/test/widget_test.dart` dan `app/test/fe06_emergency_state_test.dart` sesuai perilaku flag ini.
-- **Kriteria selesai:** Pengunjung pameran dapat mencoba mode darurat dengan jelas mengetahui itu simulasi; build produksi tidak menyertakan pemicu simulasi palsu.
+#### T3.3 Pengelolaan Mode Simulasi Darurat yang Jujur untuk Pameran — **SELESAI 2026-12-06**
+- `app/lib/core/config/app_flags.dart` [NEW]: `AppFlags.enableDemoControls = bool.fromEnvironment('ENABLE_DEMO_CONTROLS')` (default `false`) + `AppFlags.simulationBannerText`.
+- `HomeScreen` & `PeringatanScreen` (dan `AlertsScreen`) menerima `showDemoControls` (default flag) agar build produksi tidak punya pemicu peringatan palsu.
+  - Flag mati: pill header jadi indikator status saja (`Tooltip`), badge tsunami tidak bisa dibalik, switcher & tombol "Simulasikan Peringatan Darurat" disembunyikan.
+  - Flag nyala: label `Mode: Simulasi`, `Tooltip` pada setiap kontrol, dan pita **MODE SIMULASI — BUKAN PERINGATAN BMKG ASLI** (`Semantics` + teks) tampil selama darurat berasal dari simulasi lokal.
+- **Truthfulness (bug diperbaiki):** kartu darurat dulu selalu menampilkan "Gempa Bumi M 6.0", "Jarak dari lokasi Anda: 14 km", dan episentrum statis walau peringatan berasal dari BMKG. Kini judul/wilayah/kedalaman diambil dari `AlertItem` server (`_emergencyHeadline`, `_emergencyVicinityLine`); "Bacakan" juga memakai data server. Simulasi berlabel `[SIMULASI]`.
+- `SplashScreen`: teks simulasi tidak lagi berbunyi "PERINGATAN DARURAT RESMI BMKG", dan keputusan darurat memakai `AlertRepository.fetchStatus()` (backend yang menentukan ambang & masa berlaku) alih-alih `magnitude >= 5.0` mentah.
+- `HomeScreen.alertRepository` ditambahkan (injectable) agar kartu darurat bisa diuji tanpa jaringan.
+- **Test:** `fe06_emergency_state_test.dart` bertambah 6 tes (flag default mati, pill nonaktif, badge tsunami nonaktif, tombol simulasi tersembunyi/tersedia, kartu darurat dari data server) → **114 lulus / 1 dilewati**. `widget_test.dart` disesuaikan (`showDemoControls: true`). `flutter analyze` bersih; `flutter build apk --debug --dart-define=ENABLE_DEMO_CONTROLS=true` berhasil; `manage.py test` 97 OK.
+
+#### T3.3x Perbaikan FCM (prasyarat, selesai 2026-12-06)
+- `_initialized` dijadikan statis: sebelumnya tiap `PushNotificationService()` baru memasang ulang `onRegistered`/`onMessageOpenedApp`, menyebabkan token terkirim dobel dan navigasi tap terjadi dua kali. Panggilan ulang kini hanya mendaftarkan token (menutup kasus login-ulang setelah logout).
+- `init()` dipanggil tanpa cek login di `_SigapAppState.initState` → tamu diminta izin notifikasi. Pemanggilan dihapus; `init()` hanya dari `main()` (sesi login) dan layar Login/Register.
+- `getInitialMessage()` dipindah ke `PushNotificationService.takeInitialMessage()` dan dipakai `SplashScreen._finishAndNavigate`, agar notifikasi cold-start tidak hilang tertimpa navigasi Splash.
+- Getter `lastKnownToken` dihapus (tidak dipakai).
 
 #### T3.4 Penjelasan Izin (Permission Rationale) & Kelengkapan Aksesibilitas UI
 - **Target file:**

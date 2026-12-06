@@ -218,7 +218,10 @@ void main() {
     (WidgetTester tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: AlertsScreen(alertRepository: _UnavailableAlertRepository()),
+          home: AlertsScreen(
+            alertRepository: _UnavailableAlertRepository(),
+            showDemoControls: true,
+          ),
         ),
       );
       await tester.pump(const Duration(milliseconds: 100));
@@ -455,7 +458,10 @@ void main() {
     'HomeScreen / DashboardScreen loads properly with dynamic state UI and quick actions',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
-      await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+      // Build demo: kontrol simulasi aktif sehingga alur darurat bisa diuji.
+      await tester.pumpWidget(
+        const MaterialApp(home: HomeScreen(showDemoControls: true)),
+      );
       await tester.pump(const Duration(milliseconds: 200));
 
       // 1. Header
@@ -495,7 +501,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.text('PERINGATAN DARURAT AKTIF'), findsOneWidget);
-      expect(find.text('Gempa Bumi M 6.0'), findsOneWidget);
+      // Tanpa data server di tes, judul berasal dari penanda simulasi.
+      expect(find.text('[SIMULASI] Gempa M 6.0 — Kota Padang'), findsOneWidget);
+      expect(find.text('MODE SIMULASI — BUKAN PERINGATAN BMKG ASLI'), findsOneWidget);
       expect(find.text('🚨 BERPOTENSI TSUNAMI'), findsOneWidget);
       expect(find.text('🔊 Bacakan'), findsOneWidget);
 
