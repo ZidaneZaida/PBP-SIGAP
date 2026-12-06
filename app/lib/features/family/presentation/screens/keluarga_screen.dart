@@ -1,16 +1,18 @@
-import 'package:sigap/widgets/location_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/features/alerts/presentation/screens/peringatan_screen.dart';
 import 'package:sigap/features/dashboard/presentation/screens/home_screen.dart';
+import 'package:sigap/features/evacuation/data/padang_evacuation_data.dart';
 import 'package:sigap/features/map/presentation/screens/peta_screen.dart';
 import 'package:sigap/features/family/data/family_repository.dart';
 import 'package:sigap/features/family/presentation/widgets/family_invite_panel.dart';
 import 'package:sigap/features/profile/presentation/screens/profile_screen.dart';
 import 'package:sigap/features/settings/presentation/screens/pengaturan_screen.dart';
+import 'package:sigap/widgets/location_picker.dart';
 
 /// Screen Komponen Tab Keempat: "KeluargaScreen"
 ///
@@ -23,6 +25,10 @@ import 'package:sigap/features/settings/presentation/screens/pengaturan_screen.d
 /// - 3. Aksi darurat hanya dibagikan ke grup tujuan; tidak ada panggilan ke
 ///      BPBD/SAR/112 dan tidak ada klaim bahwa pesan sudah dibaca.
 class KeluargaScreen extends StatefulWidget {
+  /// Key penyimpanan lokal catatan titik temu pribadi di perangkat ini.
+  static const String localMeetingPointPrefsKey =
+      'sigap_local_family_meeting_point';
+
   final VoidCallback? onNavigateToDashboard;
   final VoidCallback? onNavigateToAlerts;
   final VoidCallback? onNavigateToMap;
@@ -59,12 +65,50 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
   String _statusGroupName = '';
 
   String titikKumpul = "Belum diatur";
+  int _panelRefreshSeed = 0;
 
   @override
   void initState() {
     super.initState();
     _repo = widget.repository ?? FamilyRepository.instance;
+    _loadLocalMeetingPoint();
     _loadStatus();
+  }
+
+  /// Memuat catatan titik temu pribadi yang tersimpan di perangkat ini.
+  Future<void> _loadLocalMeetingPoint() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(KeluargaScreen.localMeetingPointPrefsKey);
+      if (saved != null && saved.trim().isNotEmpty && mounted) {
+        setState(() => titikKumpul = saved);
+      }
+    } catch (_) {
+      // Abaikan bila penyimpanan lokal belum siap.
+    }
+  }
+
+  /// Menyimpan atau menghapus catatan titik temu pribadi di [SharedPreferences].
+  Future<void> _saveLocalMeetingPoint(String? value) async {
+    final normalized = (value == null || value.trim().isEmpty)
+        ? 'Belum diatur'
+        : value.trim();
+    if (mounted) {
+      setState(() => titikKumpul = normalized);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (normalized == 'Belum diatur') {
+        await prefs.remove(KeluargaScreen.localMeetingPointPrefsKey);
+      } else {
+        await prefs.setString(
+          KeluargaScreen.localMeetingPointPrefsKey,
+          normalized,
+        );
+      }
+    } catch (_) {
+      // Abaikan bila penyimpanan lokal tidak tersedia.
+    }
   }
 
   /// Membaca grup tujuan + status sendiri dari server.
@@ -424,8 +468,10 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
             color: AppColors.primaryDark,
             onRefresh: () async {
               HapticFeedback.lightImpact();
-              await Future.delayed(const Duration(milliseconds: 500));
-              if (mounted) setState(() {});
+              if (mounted) {
+                setState(() => _panelRefreshSeed += 1);
+              }
+              await _loadStatus();
             },
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(
@@ -462,7 +508,10 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
 
                   // 1b. PANEL KELUARGA BERBASIS ID SIGAP (data server).
                   // Daftar anggota, undangan, dan alias hanya dari server.
-                  FamilyInvitePanel(repository: _repo),
+                  FamilyInvitePanel(
+                    key: ValueKey(_panelRefreshSeed),
+                    repository: _repo,
+                  ),
 
                   const SizedBox(height: 18),
 
@@ -613,6 +662,7 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
 
           // Tombol Pengaturan
           IconButton(
+            tooltip: 'Pengaturan',
             icon: const Icon(Icons.settings_outlined, color: AppColors.primaryDark, size: 22),
             onPressed: () {
               Navigator.push(
@@ -758,7 +808,7 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
           ),
         ),
         subtitle: Text(
-          titikKumpul,
+          '$titikKumpul · Catatan pribadi di perangkat ini (belum dibagikan ke anggota grup)',
           style: GoogleFonts.plusJakartaSans(
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
@@ -791,53 +841,106 @@ class _KeluargaScreenState extends State<KeluargaScreen> {
     );
   }
 
+  /// Menampilkan pilihan titik temu pribadi dari katalog evakuasi Kota Padang.
   void _showPilihTitikKumpulModal() {
-    final List<String> daftarLokasi = [
-      'Masjid Raya Sumbar',
-      'Gedung TES UNP',
-      'Kantor BPBD Padang',
-    ];
+    final daftarLokasi = PadangEvacuationData.allPoints;
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) {
-        return Container(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Pilih Titik Kumpul Keluarga',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primaryDarkest,
-                ),
-              ),
-              const SizedBox(height: 12),
-              ...daftarLokasi.map(
-                (lokasi) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.location_on, color: Colors.red),
-                  title: Text(
-                    lokasi,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontWeight: FontWeight.w600,
+      builder: (ctx) {
+        return SafeArea(
+          child: Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.65,
+            ),
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Catatan Titik Temu Pribadi',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryDarkest,
+                        ),
+                      ),
                     ),
-                  ),
-                  onTap: () {
-                    setState(() {
-                      titikKumpul = lokasi;
-                    });
-                    Navigator.pop(context);
-                  },
+                    IconButton(
+                      tooltip: 'Tutup',
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                Text(
+                  'Tersimpan hanya di perangkat ini sebagai pengingat pribadi, belum disinkronkan ke anggota grup.',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12,
+                    color: AppColors.textSlate,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      ...daftarLokasi.map(
+                        (lokasi) => ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(
+                            Icons.location_on,
+                            color: AppColors.alertTerracotta,
+                          ),
+                          title: Text(
+                            lokasi.name,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${lokasi.type.shortTag} · ${lokasi.elevationLabel}',
+                            style: GoogleFonts.plusJakartaSans(fontSize: 12),
+                          ),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _saveLocalMeetingPoint(lokasi.name);
+                          },
+                        ),
+                      ),
+                      if (titikKumpul != 'Belum diatur')
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(
+                            Icons.clear_rounded,
+                            color: AppColors.textSlate,
+                          ),
+                          title: Text(
+                            'Hapus pilihan titik temu',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSlate,
+                            ),
+                          ),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _saveLocalMeetingPoint(null);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },

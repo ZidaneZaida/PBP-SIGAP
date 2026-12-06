@@ -2,25 +2,28 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/widgets/social_icons.dart';
+import '../../../../core/validation/validators.dart';
 import '../../../dashboard/presentation/screens/dashboard_screen.dart';
 import '../../data/auth_service.dart';
 import 'register_screen.dart';
 
-/// Screen Login SIGAP (Siaga Bencana Kota Padang)
-/// 
-/// Gaya Visual: Clean UI, background putih/off-white lega, 
+/// Screen Login SIGAP (Siaga Bencana Kota Padang).
+///
+/// Gaya Visual: Clean UI, background putih/off-white lega,
 /// Dark Forest Green sebagai warna primary.
-/// 
+///
 /// Komponen:
 /// - Header: Logo SIGAP, "Selamat Datang di SIGAP", dan sub-teks
-/// - Form: Input "Email atau Nomor HP" & "Kata Sandi" (dengan toggle obscure)
-/// - Lupa Sandi: Teks di bawah kanan form
-/// - Tombol Aksi: Primary "MASUK", divider "atau", outline "Masuk dengan Google"
+/// - Form: Input "Email" & "Kata Sandi" (dengan toggle obscure ber-tooltip)
+/// - Lupa Sandi: Teks di bawah kanan form -> bottom sheet reset via backend
+/// - Tombol Aksi: Primary "MASUK"
 /// - Navigasi Bawah: "Belum punya akun SIGAP? Daftar di sini" -> RegisterScreen
-/// - Footer Paling Penting: "🚨 MASUK TANPA AKUN (MODE DARURAT)" -> bypass autentikasi
+/// - Footer Darurat: "MASUK TANPA AKUN (MODE DARURAT)" -> bypass autentikasi
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  /// Service autentikasi opsional (dapat disuntikkan untuk pengujian).
+  final AuthService? authService;
+
+  const LoginScreen({super.key, this.authService});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -30,6 +33,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _identifierController = TextEditingController();
   final _passwordController = TextEditingController();
+  late final AuthService _authService = widget.authService ?? AuthService();
 
   bool _isPasswordVisible = false;
   bool _isLoading = false;
@@ -52,7 +56,7 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final user = await AuthService().login(
+      final user = await _authService.login(
         email: email,
         password: password,
       );
@@ -109,14 +113,14 @@ class _LoginScreenState extends State<LoginScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         ),
       );
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() => _isLoading = false);
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Terjadi kesalahan: $e',
+            'Terjadi kesalahan tak terduga. Silakan coba lagi.',
             style: GoogleFonts.plusJakartaSans(fontSize: 13),
           ),
           backgroundColor: Colors.red.shade700,
@@ -127,39 +131,8 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _handleGoogleLogin() async {
-    setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 700));
-
-    if (!mounted) return;
-    setState(() => _isLoading = false);
-
-    const userName = 'Ahmad Zaki';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
-            const SizedBox(width: 10),
-            const Text('Berhasil masuk dengan Google!'),
-          ],
-        ),
-        backgroundColor: AppColors.primaryDark,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
-
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(
-        builder: (context) => const DashboardScreen(userName: userName),
-      ),
-      (route) => false,
-    );
-  }
-
+  /// Membuka mode darurat tanpa akun langsung ke Dashboard.
   void _handleEmergencyBypass() {
-    // Logika bypass autentikasi darurat langsung ke Dashboard
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (context) => const DashboardScreen(
@@ -170,107 +143,18 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  /// Menampilkan modal bottom sheet pemulihan kata sandi via email terdaftar.
   void _showForgotPasswordModal() {
-    final resetController = TextEditingController(text: _identifierController.text.trim());
-    final modalFormKey = GlobalKey<FormState>();
-
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 24,
-          right: 24,
-          top: 24,
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
-        ),
-        child: Form(
-          key: modalFormKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Pemulihan Kata Sandi',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textDark,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                    onPressed: () => Navigator.pop(ctx),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Masukkan email atau nomor HP terdaftar Anda. Tautan pemulihan akan dikirimkan.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13,
-                  color: AppColors.textSlate,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: resetController,
-                decoration: InputDecoration(
-                  hintText: 'Email atau Nomor HP',
-                  prefixIcon: const Icon(Icons.mail_outline_rounded, color: AppColors.textSlate, size: 20),
-                  filled: true,
-                  fillColor: AppColors.mintSurface,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: AppColors.borderLight),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                ),
-                validator: (val) {
-                  if (val == null || val.trim().isEmpty) {
-                    return 'Kolom ini tidak boleh kosong';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 18),
-              SizedBox(
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: () {
-                    if (modalFormKey.currentState!.validate()) {
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('Tautan pemulihan dikirim ke ${resetController.text.trim()}'),
-                          backgroundColor: AppColors.primaryDark,
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryDark,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                  child: Text(
-                    'KIRIM TAUTAN PEMULIHAN',
-                    style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 13),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+      builder: (_) => _ForgotPasswordSheet(
+        initialEmail: _identifierController.text.trim(),
+        authService: _authService,
       ),
     );
   }
@@ -358,8 +242,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Input 1: Email atau Nomor HP
-                    _buildInputLabel('Email atau Nomor HP'),
+                    // Input 1: Email
+                    _buildInputLabel('Email'),
                     const SizedBox(height: 8),
                     TextFormField(
                       controller: _identifierController,
@@ -370,13 +254,13 @@ class _LoginScreenState extends State<LoginScreen> {
                         fontWeight: FontWeight.w600,
                       ),
                       decoration: InputDecoration(
-                        hintText: 'Contoh: 08123456789 atau email@domain.com',
+                        hintText: 'Contoh: nama@email.com',
                         hintStyle: GoogleFonts.plusJakartaSans(
                           fontSize: 13.5,
                           color: AppColors.textSlate.withValues(alpha: 0.7),
                         ),
                         prefixIcon: const Icon(
-                          Icons.person_outline_rounded,
+                          Icons.mail_outline_rounded,
                           color: AppColors.primaryDark,
                           size: 21,
                         ),
@@ -396,15 +280,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                       ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Email atau Nomor HP tidak boleh kosong';
-                        }
-                        if (value.trim().length < 4) {
-                          return 'Input minimal 4 karakter';
-                        }
-                        return null;
-                      },
+                      validator: Validators.email,
                     ),
 
                     const SizedBox(height: 18),
@@ -432,6 +308,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           size: 21,
                         ),
                         suffixIcon: IconButton(
+                          tooltip: _isPasswordVisible
+                              ? 'Sembunyikan kata sandi'
+                              : 'Tampilkan kata sandi',
                           icon: Icon(
                             _isPasswordVisible
                                 ? Icons.visibility_outlined
@@ -525,59 +404,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                   letterSpacing: 0.8,
                                 ),
                               ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 18),
-
-                    // Divider: "atau"
-                    Row(
-                      children: [
-                        const Expanded(child: Divider(color: AppColors.borderLight, thickness: 1)),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: Text(
-                            'atau',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12.5,
-                              color: AppColors.textSlate,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        const Expanded(child: Divider(color: AppColors.borderLight, thickness: 1)),
-                      ],
-                    ),
-
-                    const SizedBox(height: 18),
-
-                    // Tombol Outline: "Masuk dengan Google"
-                    SizedBox(
-                      height: 50,
-                      child: OutlinedButton(
-                        onPressed: _isLoading ? null : _handleGoogleLogin,
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          side: const BorderSide(color: AppColors.borderLight, width: 1.2),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const GoogleLogo(size: 20),
-                            const SizedBox(width: 10),
-                            Text(
-                              'Masuk dengan Google',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textDark,
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
                     ),
 
@@ -684,6 +510,201 @@ class _LoginScreenState extends State<LoginScreen> {
         fontSize: 13,
         fontWeight: FontWeight.w700,
         color: AppColors.textDark,
+      ),
+    );
+  }
+}
+
+/// Modal bottom sheet untuk meminta tautan pemulihan kata sandi via email.
+///
+/// Mengelola siklus hidup [TextEditingController] sendiri dan memanggil
+/// `POST /api/auth/password/reset/` melalui [AuthService].
+class _ForgotPasswordSheet extends StatefulWidget {
+  final String initialEmail;
+  final AuthService authService;
+
+  const _ForgotPasswordSheet({
+    required this.initialEmail,
+    required this.authService,
+  });
+
+  @override
+  State<_ForgotPasswordSheet> createState() => _ForgotPasswordSheetState();
+}
+
+class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _emailController =
+      TextEditingController(text: widget.initialEmail);
+  bool _isSubmitting = false;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  /// Mengirim permintaan reset kata sandi ke backend secara aman.
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate() || _isSubmitting) {
+      return;
+    }
+
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await widget.authService.requestPasswordReset(
+        email: _emailController.text.trim(),
+      );
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.pop(context);
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Jika email terdaftar, tautan pemulihan telah dikirim. Periksa kotak masuk atau folder spam.',
+          ),
+          backgroundColor: AppColors.primaryDark,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = e.statusCode == 429
+            ? 'Terlalu banyak percobaan. Silakan coba lagi nanti.'
+            : e.firstErrorMessage;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isSubmitting = false;
+        _errorMessage = 'Permintaan gagal dikirim. Silakan coba lagi.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 24,
+        right: 24,
+        top: 24,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Pemulihan Kata Sandi',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textDark,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Tutup',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Masukkan email terdaftar Anda. Tautan pemulihan akan dikirimkan bila akun ditemukan.',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 13,
+                color: AppColors.textSlate,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              enabled: !_isSubmitting,
+              decoration: InputDecoration(
+                labelText: 'Email terdaftar',
+                hintText: 'Contoh: nama@email.com',
+                prefixIcon: const Icon(
+                  Icons.mail_outline_rounded,
+                  color: AppColors.textSlate,
+                  size: 20,
+                ),
+                filled: true,
+                fillColor: AppColors.mintSurface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: const BorderSide(color: AppColors.borderLight),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+              ),
+              validator: Validators.email,
+            ),
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _errorMessage!,
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12.5,
+                  color: Colors.red.shade700,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            const SizedBox(height: 18),
+            SizedBox(
+              height: 48,
+              child: ElevatedButton(
+                onPressed: _isSubmitting ? null : _submit,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryDark,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                child: _isSubmitting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
+                        ),
+                      )
+                    : Text(
+                        'KIRIM TAUTAN PEMULIHAN',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

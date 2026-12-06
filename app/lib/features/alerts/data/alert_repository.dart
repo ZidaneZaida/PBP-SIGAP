@@ -87,7 +87,34 @@ class AlertFeed {
   bool get isEmpty => active.isEmpty && history.isEmpty;
 }
 
+/// Status darurat terkini dari `GET /api/alerts/latest/`.
+///
+/// [available] memisahkan "berhasil dimuat" dari "gagal dimuat" agar UI tidak
+/// menampilkan kondisi aman hanya karena jaringan mati.
+class AlertStatus {
+  /// Alert terbaru, atau null bila backend tidak menemukan alert aktif.
+  final AlertItem? alert;
+
+  /// True bila backend menilai gempa besar / alert petugas sedang berlangsung.
+  final bool isEmergency;
+
+  /// Waktu data sumber (BMKG) terakhir diperbarui, untuk label "data per ...".
+  final DateTime? sourceUpdatedAt;
+
+  final bool available;
+
+  const AlertStatus({
+    this.alert,
+    this.isEmergency = false,
+    this.sourceUpdatedAt,
+    this.available = false,
+  });
+
+  static const AlertStatus unavailable = AlertStatus();
+}
+
 /// Repository peringatan: peringatan aktif + riwayat N hari terakhir.
+
 ///
 /// Kontrak backend: `GET /api/alerts/` dengan `status`, `days`, dan `page_size`.
 /// Tidak ada endpoint baru yang dibuat.
@@ -121,7 +148,37 @@ class AlertRepository {
     }
   }
 
+  /// Mengambil status darurat terkini dari `GET /api/alerts/latest/`.
+  ///
+  /// Kegagalan jaringan menghasilkan [AlertStatus.unavailable], bukan status aman.
+  Future<AlertStatus> fetchStatus() async {
+    try {
+      // ApiClient sudah membuka amplop `{status, data}` dan mengembalikan `data`.
+      final data = await _api.get(
+        ApiConfig.alertsLatest,
+        requiresAuth: false,
+      );
+      if (data is! Map<String, dynamic>) return AlertStatus.unavailable;
+
+      final rawAlert = data['alert'];
+      return AlertStatus(
+        alert: rawAlert is Map<String, dynamic>
+            ? AlertItem.fromJson(rawAlert)
+            : null,
+        isEmergency: data['is_emergency'] == true,
+        sourceUpdatedAt: DateTime.tryParse(
+          data['source_updated_at']?.toString() ?? '',
+        ),
+        available: true,
+      );
+    } catch (e) {
+      debugPrint('Gagal memuat status darurat: $e');
+      return AlertStatus.unavailable;
+    }
+  }
+
   /// Mengembalikan null bila respons tidak dapat diproses.
+
   Future<List<AlertItem>?> _fetch({required String status, int? days}) async {
     final params = <String, dynamic>{'status': status, 'page_size': 30};
     if (days != null) params['days'] = days;

@@ -42,14 +42,16 @@ class _LocationPickerState extends State<LocationPicker> {
       final p = await ApiClient().get(ApiConfig.preferences);
       if (mounted &&
           !touched &&
-          locationMethods.containsKey(p['location_method']))
+          locationMethods.containsKey(p['location_method'])) {
         setState(() => method = p['location_method']);
+      }
     } catch (_) {
-      if (mounted && !touched)
+      if (mounted && !touched) {
         setState(
           () =>
               error = 'Preferensi tidak tersedia. Pilih metode secara manual.',
         );
+      }
     }
   }
 

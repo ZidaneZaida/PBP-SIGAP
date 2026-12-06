@@ -27,3 +27,7 @@ class AlertPushTest(SimpleTestCase):
         for call in send.call_args_list:
             self.assertEqual(call.args[0].webpush.headers["TTL"], "30")
             self.assertEqual(call.args[0].android.ttl, timedelta(seconds=30))
+            # Channel + prioritas tinggi wajib agar notifikasi muncul sebagai
+            # heads-up dan memakai channel yang dideklarasikan di AndroidManifest.
+            self.assertEqual(call.args[0].android.notification.channel_id, "sigap_alert")
+            self.assertEqual(call.args[0].android.priority, "high")

@@ -24,16 +24,24 @@ backend/server-django
 .vscode
 
 # Root Flutter & build artifacts (project is in app/)
+# Tanda "/" di depan WAJIB: tanpanya pola ini ikut mengabaikan
+# app/android, app/ios, dst. sehingga konfigurasi platform tidak masuk git.
 .dart_tool/
 .flutter-plugins-dependencies
 build/
 .git.zip
-android/
-ios/
-macos/
-windows/
-linux/
-web/
+/android/
+/ios/
+/macos/
+/windows/
+/linux/
+/web/
+# Kredensial Firebase & signing — jangan pernah di-commit.
+google-services.json
+GoogleService-Info.plist
+*.jks
+*.keystore
+key.properties
 
 # Catatan belajar pribadi (tidak ikut repo)
 docs/belajar/

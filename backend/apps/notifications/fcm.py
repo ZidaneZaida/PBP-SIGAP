@@ -49,15 +49,19 @@ def send_to_tokens(tokens, title, body, data=None, *, expires_at=None):
     accepted = 0
     for i in range(0, len(tokens), 500):
         batch = tokens[i : i + 500]
-        options = {}
+        android = messaging.AndroidConfig(
+            priority="high",
+            notification=messaging.AndroidNotification(
+                channel_id="sigap_alert", default_sound=True, default_vibrate_timings=True
+            ),
+        )
+        options = {"android": android}
         if expires_at is not None:
             seconds = min(2419200, int((expires_at - timezone.now()).total_seconds()))
             if seconds <= 0:
                 break
-            options = {
-                "android": messaging.AndroidConfig(ttl=timedelta(seconds=seconds)),
-                "webpush": messaging.WebpushConfig(headers={"TTL": str(seconds)}),
-            }
+            android.ttl = timedelta(seconds=seconds)
+            options["webpush"] = messaging.WebpushConfig(headers={"TTL": str(seconds)})
         try:
             message = messaging.MulticastMessage(
                 notification=messaging.Notification(title=title, body=body),

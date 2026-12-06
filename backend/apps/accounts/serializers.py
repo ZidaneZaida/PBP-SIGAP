@@ -151,7 +151,7 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
 
         try:
             user_id = force_str(urlsafe_base64_decode(attrs["uid"]))
-            user = User.objects.get(pk=user_id)
+            user = User.objects.get(pk=user_id, is_active=True)
         except (ValueError, TypeError, User.DoesNotExist) as exc:
             raise serializers.ValidationError(
                 {"token": "Tautan tidak valid atau sudah kedaluwarsa."}
@@ -170,3 +170,15 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
         user.set_password(self.validated_data["new_password"])
         user.save(update_fields=["password"])
         return user
+
+
+class DeleteAccountSerializer(serializers.Serializer):
+    """Memverifikasi kata sandi pengguna sebelum penghapusan akun permanen."""
+
+    password = serializers.CharField(write_only=True)
+
+    def validate_password(self, value):
+        """Memastikan kata sandi cocok dengan akun yang sedang login."""
+        if not self.context["request"].user.check_password(value):
+            raise serializers.ValidationError("Kata sandi salah.")
+        return value

@@ -32,6 +32,9 @@
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- Notifikasi push gempa (FCM). POST_NOTIFICATIONS wajib sejak Android 13. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <!--
       Izin tambahan modul Suar SOS Darurat (FE-09).
       BLUETOOTH/BLUETOOTH_ADMIN wajib untuk Android <= 11; pada API 31+ otomatis
@@ -91,6 +94,13 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- Channel notifikasi darurat gempa. Dibuat oleh plugin FCM; nama channel
+             harus sama dengan default_notification_channel_id agar notifikasi
+             latar belakang memakai prioritas tinggi (bunyi + heads-up). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="sigap_alert" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

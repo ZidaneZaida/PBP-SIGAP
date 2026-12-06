@@ -13,9 +13,10 @@ Jalankan dengan PostgreSQL terisolasi, bukan SQLite:
 """
 
 import threading
+import unittest
 from datetime import timedelta
 
-from django.db import close_old_connections
+from django.db import close_old_connections, connection
 from django.test import TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -71,6 +72,10 @@ class InvitationConcurrencyTest(TransactionTestCase):
             format="json",
         ).status_code
 
+    @unittest.skipUnless(
+        connection.vendor == "postgresql",
+        "Uji race condition butuh PostgreSQL; SQLite mengunci seluruh DB.",
+    )
     def test_dua_permintaan_undang_bersamaan_hanya_menyisakan_satu_pending(self):
         results = self._run_parallel(
             [

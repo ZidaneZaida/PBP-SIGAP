@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
+import 'package:sigap/features/alerts/data/alert_repository.dart';
 import 'package:sigap/features/alerts/presentation/screens/peringatan_screen.dart';
 import 'package:sigap/features/emergency/presentation/screens/emergency_beacon_screen.dart';
 import 'package:sigap/features/evacuation/presentation/screens/evacuation_guide_screen.dart';
@@ -32,18 +33,26 @@ double calculateGoldenTimeMinutes(double distanceKm) {
 /// antara "Kondisi Aman" (Normal) dan "Kondisi Darurat" (Bencana Aktif).
 class HomeScreen extends StatefulWidget {
   static const int defaultGoldenTimeSeconds = 20 * 60; // 20:00 (20 menit)
+
+  /// Interval penyegaran status darurat dari `/api/alerts/latest/`.
+  static const Duration alertRefreshInterval = Duration(seconds: 60);
+
   static const String goldenTimeDisclaimerText =
       'Estimasi perkiraan waktu tiba tsunami, bukan peringatan resmi BMKG.';
 
   final String userName;
-  final bool initialEmergencyState;
   final bool initialTsunamiWarning;
+
+  /// Status darurat awal. Khusus demo/uji: saat true, Beranda langsung tampil
+  /// darurat tanpa menunggu respons backend. Sekali `GET /api/alerts/latest/`
+  /// berhasil, nilai ini ditimpa data sebenarnya.
+  final bool initialEmergencyState;
 
   const HomeScreen({
     super.key,
     this.userName = 'Warga Padang',
-    this.initialEmergencyState = false,
     this.initialTsunamiWarning = true,
+    this.initialEmergencyState = false,
   });
 
   @override
@@ -56,6 +65,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   // Dynamic State Management: Kondisi Aman vs Kondisi Darurat
   late bool _isEmergency;
   late bool _hasTsunamiWarning;
+
+  /// Status darurat dari backend; null selama pemuatan pertama.
+  AlertStatus? _alertStatus;
+  Timer? _alertStatusTimer;
 
   // Golden Time Countdown (Revisi Zidan Bagian 2.2.A & 7.2)
   int _goldenTimeSecondsRemaining = HomeScreen.defaultGoldenTimeSeconds;
@@ -77,6 +90,12 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _isEmergency = widget.initialEmergencyState;
     _hasTsunamiWarning = widget.initialTsunamiWarning;
 
+    _refreshAlertStatus();
+    _alertStatusTimer = Timer.periodic(
+      HomeScreen.alertRefreshInterval,
+      (_) => _refreshAlertStatus(),
+    );
+
     _pulseController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 900),
@@ -93,9 +112,35 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   void dispose() {
     _goldenTimeTimer?.cancel();
     _goldenTimeTimer = null;
+    _alertStatusTimer?.cancel();
+    _alertStatusTimer = null;
     _ttsSimulationTimer?.cancel();
     _pulseController.dispose();
     super.dispose();
+  }
+
+  /// Menyegarkan status darurat dari backend lalu menyelaraskan mode tampilan.
+  ///
+  /// Saat gagal dimuat, status darurat sebelumnya dipertahankan: lebih aman
+  /// tetap waspada daripada kembali ke "aman" hanya karena jaringan putus.
+  Future<void> _refreshAlertStatus() async {
+    final status = await AlertRepository.instance.fetchStatus();
+    if (!mounted || !status.available) return;
+
+    setState(() {
+      _alertStatus = status;
+      if (status.isEmergency && !_isEmergency) {
+        _isEmergency = true;
+        _syncGoldenTimeTimer(resetDuration: true);
+      } else if (!status.isEmergency && _isEmergency) {
+        _isEmergency = false;
+        _goldenTimeTimer?.cancel();
+        _goldenTimeTimer = null;
+        _isSirenActive = false;
+        _isSpeakingTts = false;
+        _ttsSimulationTimer?.cancel();
+      }
+    });
   }
 
   void _syncGoldenTimeTimer({bool resetDuration = false}) {
@@ -549,7 +594,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         return 'Lingkaran Siaga Padang';
       case 0:
       default:
-        return 'Kota Padang, Sumbar';
+        // Tampilkan kapan data gempa terakhir tersinkron, agar pengguna tahu
+        // status ini boleh dipercaya. Tanpa data, jangan mengklaim "aman".
+        final updated = _alertStatus?.sourceUpdatedAt;
+        if (updated == null) return 'Kota Padang, Sumbar';
+        final local = updated.toLocal();
+        final hh = local.hour.toString().padLeft(2, '0');
+        final mm = local.minute.toString().padLeft(2, '0');
+        return 'Padang · data BMKG $hh:$mm WIB';
     }
   }
 

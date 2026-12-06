@@ -2,6 +2,7 @@
 
 import uuid as uuid_lib
 
+from django.db import transaction
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -10,6 +11,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from apps.accounts.models import DeviceToken, UserProfile
 from apps.accounts.serializers import (
     ChangePasswordSerializer,
+    DeleteAccountSerializer,
     DeviceTokenSerializer,
     LoginSerializer,
     MeUpdateSerializer,
@@ -20,8 +22,10 @@ from apps.accounts.serializers import (
     UserSerializer,
 )
 from apps.accounts.services import send_password_reset_email, upload_avatar
+from apps.accounts.sessions import revoke_all_refresh_tokens
 from apps.common.responses import ok
 from apps.common.throttling import FlexibleScopedRateThrottle
+from apps.family.models import FamilyInvitation, FamilyMembership, MemberAlias
 
 
 def _tokens_for(user):
@@ -70,7 +74,16 @@ class LogoutView(APIView):
 
 
 class MeView(APIView):
+    """Endpoint baca, ubah profil, dan hapus akun pengguna terautentikasi."""
+
     permission_classes = [IsAuthenticated]
+
+    def get_throttles(self):
+        """Menerapkan throttle khusus hanya pada aksi penghapusan akun."""
+        if self.request.method == "DELETE":
+            self.throttle_scope = "account_delete"
+            return [FlexibleScopedRateThrottle()]
+        return super().get_throttles()
 
     def get(self, request):
         return ok(UserSerializer(request.user).data)
@@ -84,18 +97,55 @@ class MeView(APIView):
         return ok(UserSerializer(request.user).data, "Profil diperbarui")
 
     def delete(self, request):
-        user = request.user
-        ua, _ = UserProfile.objects.get_or_create(user=user)
-        if ua.photo_url:
-            ua.photo_url = ""
-            ua.save(update_fields=["photo_url"])
+        """Menghapus/menganonimkan akun setelah re-autentikasi kata sandi."""
+        serializer = DeleteAccountSerializer(
+            data=request.data, context={"request": request}
+        )
+        serializer.is_valid(raise_exception=True)
 
-        user.device_tokens.all().delete()
-        user.email = f"deleted-{uuid_lib.uuid4().hex}@sigap.invalid"
-        user.full_name = "Pengguna Dihapus"
-        user.is_active = False
-        user.set_unusable_password()
-        user.save(update_fields=["email", "full_name", "is_active", "password"])
+        user = request.user
+        with transaction.atomic():
+            revoke_all_refresh_tokens(user)
+
+            # Bersihkan keanggotaan keluarga tanpa meninggalkan grup yatim.
+            for membership in list(
+                user.family_memberships.select_related("family_group")
+            ):
+                group = membership.family_group
+                membership.delete()
+                remaining_active = group.memberships.filter(
+                    status=FamilyMembership.Status.ACTIVE
+                ).order_by("joined_at", "requested_at")
+                if not remaining_active.exists():
+                    group.delete()
+                elif not remaining_active.filter(is_group_admin=True).exists():
+                    successor = remaining_active.first()
+                    successor.is_group_admin = True
+                    successor.save(update_fields=["is_group_admin"])
+
+            FamilyInvitation.objects.filter(
+                status=FamilyInvitation.Status.PENDING,
+                invited_user=user,
+            ).update(status=FamilyInvitation.Status.CANCELLED)
+            FamilyInvitation.objects.filter(
+                status=FamilyInvitation.Status.PENDING,
+                invited_by=user,
+            ).update(status=FamilyInvitation.Status.CANCELLED)
+            MemberAlias.objects.filter(owner=user).delete()
+            MemberAlias.objects.filter(target_user=user).delete()
+
+            profile, _ = UserProfile.objects.get_or_create(user=user)
+            profile.photo_url = ""
+            profile.phone = ""
+            profile.address_note = ""
+            profile.save(update_fields=["photo_url", "phone", "address_note"])
+
+            user.device_tokens.all().delete()
+            user.email = f"deleted-{uuid_lib.uuid4().hex}@sigap.invalid"
+            user.full_name = "Pengguna Dihapus"
+            user.is_active = False
+            user.set_unusable_password()
+            user.save(update_fields=["email", "full_name", "is_active", "password"])
         return ok(message="Akun dihapus")
 
 
@@ -169,25 +219,36 @@ class PasswordResetRequestView(APIView):
 
 
 class PasswordResetConfirmView(APIView):
+    """Konfirmasi reset kata sandi dari API dan cabut seluruh sesi lama."""
+
     permission_classes = [AllowAny]
+    throttle_classes = [FlexibleScopedRateThrottle]
+    throttle_scope = "password_reset_confirm"
 
     def post(self, request):
         serializer = PasswordResetConfirmSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        user = serializer.save()
+        revoke_all_refresh_tokens(user)
         return ok(message="Kata sandi berhasil diubah")
 
 
 class PasswordChangeView(APIView):
+    """Mengubah kata sandi akun terautentikasi dan mencabut sesi perangkat lain."""
+
     permission_classes = [IsAuthenticated]
+    throttle_classes = [FlexibleScopedRateThrottle]
+    throttle_scope = "password_change"
 
     def post(self, request):
         serializer = ChangePasswordSerializer(
             data=request.data, context={"request": request}
         )
         serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return ok(message="Kata sandi diperbarui")
+        user = serializer.save()
+        revoke_all_refresh_tokens(user)
+        tokens = _tokens_for(user)
+        return ok({"tokens": tokens}, "Kata sandi diperbarui")
 
 
 class RefreshView(TokenRefreshView):

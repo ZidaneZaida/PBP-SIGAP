@@ -8,6 +8,7 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.alerts.models import Alert
+from apps.alerts.services import latest_active_alert
 
 BMKG_PAYLOAD = {
     "Infogempa": {
@@ -53,6 +54,48 @@ class AlertSyncTest(TestCase):
     def setUp(self):
         cache.clear()
         self.client = APIClient()
+
+    @patch("apps.alerts.services.requests.get")
+    def test_gempa_besar_memicu_mode_darurat(self, mock_get):
+        mock_get.return_value = _FakeResponse(BMKG_PAYLOAD)
+        response = self.client.get("/api/alerts/latest/")
+        body = response.json()["data"]
+        self.assertTrue(body["is_emergency"])
+        self.assertIsNotNone(body["alert"]["expires_at"])
+
+    @patch("apps.alerts.services.requests.get")
+    def test_gempa_kecil_tidak_memicu_mode_darurat(self, mock_get):
+        payload = {
+            "Infogempa": {
+                "gempa": [
+                    {
+                        "DateTime": "2026-11-02T05:38:59+00:00",
+                        "Coordinates": "-0.95,100.35",
+                        "Magnitude": "4.2",
+                        "Kedalaman": "10 km",
+                        "Wilayah": "Kota Padang",
+                        "Dirasakan": "",
+                    }
+                ]
+            }
+        }
+        mock_get.return_value = _FakeResponse(payload)
+        response = self.client.get("/api/alerts/latest/")
+        body = response.json()["data"]
+        self.assertFalse(body["is_emergency"])
+        self.assertIsNone(body["alert"]["expires_at"])
+
+    def test_peringatan_kedaluwarsa_diabaikan(self):
+        now = timezone.now()
+        Alert.objects.create(
+            disaster_type=Alert.DisasterType.FLOOD,
+            title="Banjir lama",
+            affected_area="Padang",
+            status=Alert.Status.ACTIVE,
+            published_at=now - timedelta(hours=5),
+            expires_at=now - timedelta(hours=1),
+        )
+        self.assertIsNone(latest_active_alert())
 
     @patch("apps.alerts.services.requests.get")
     def test_hanya_gempa_dekat_padang_yang_disimpan(self, mock_get):

@@ -152,12 +152,22 @@ Rotation aktif: refresh lama masuk blacklist.
 { "email": "warga@gmail.com" }
 ```
 
-Selalu `200`, baik email terdaftar maupun tidak (mencegah enumerasi akun).
+Selalu `200`, baik email terdaftar maupun tidak (mencegah enumerasi akun). Rate limit: `5/hour`.
+Tautan email mengarah ke halaman web Django `{PUBLIC_BASE_URL}/reset-password/?uid=...&token=...`.
 
 **Response 200:**
 ```json
 { "status": "success", "message": "Jika email terdaftar, tautan reset telah dikirim." }
 ```
+
+---
+
+### `GET / POST /reset-password/` 🔓 (Halaman Web Django)
+
+Halaman HTML mandiri yang disajikan langsung oleh backend untuk membuka tautan reset dari email:
+- `GET /reset-password/?uid=...&token=...`: memverifikasi `uid` + `token` untuk akun aktif dan merender form kata sandi baru (atau tampilan tautan tidak valid dengan status `400`).
+- `POST /reset-password/`: dilindungi CSRF, rate limit `10/hour` per IP, mengubah kata sandi, dan mencabut seluruh refresh token aktif pengguna.
+- Header wajib: `Cache-Control: no-store` dan `Referrer-Policy: no-referrer`.
 
 ---
 
@@ -172,8 +182,10 @@ Selalu `200`, baik email terdaftar maupun tidak (mencegah enumerasi akun).
 }
 ```
 
-**Response 200:** `{ "status": "success", "message": "Kata sandi berhasil diubah." }`
-**Response 400:** `{ "status": "error", "code": "INVALID_TOKEN", "message": "Tautan tidak valid atau sudah kedaluwarsa." }`
+Rate limit: `10/hour`. Seluruh refresh token lama otomatis dicabut setelah kata sandi diubah.
+
+**Response 200:** `{ "status": "success", "message": "Kata sandi berhasil diubah" }`
+**Response 400:** `{ "status": "error", "code": "VALIDATION_ERROR", "message": "..." }`
 
 ---
 
@@ -183,7 +195,16 @@ Selalu `200`, baik email terdaftar maupun tidak (mencegah enumerasi akun).
 { "old_password": "Password123", "new_password": "PasswordBaru123" }
 ```
 
-**Response 200:** `{ "status": "success", "message": "Kata sandi diperbarui." }`
+Rate limit: `5/hour`. Mencabut seluruh refresh token lama di perangkat lain dan mengembalikan pasangan token baru untuk perangkat aktif.
+
+**Response 200:**
+```json
+{
+  "status": "success",
+  "message": "Kata sandi diperbarui",
+  "data": { "tokens": { "access": "...", "refresh": "..." } }
+}
+```
 
 ---
 
@@ -287,16 +308,18 @@ Dipanggil sebelum user logout agar tidak menerima notifikasi akun lama.
 
 ### `DELETE /api/me/` 🔒
 
-Menghapus akun. **Tindakan permanen.**
+Menghapus akun setelah re-autentikasi kata sandi. **Tindakan permanen.** Rate limit: `5/hour`.
+
+**Request Body:**
+```json
+{ "password": "Password123" }
+```
 
 Perilaku:
-- `email` diganti `deleted-<uuid>@sigap.invalid`, `full_name` → `Pengguna Dihapus`, password di-unusable-kan.
-- `photo_url` dihapus dari Supabase Storage.
-- `family_memberships` → `status='rejected'`, `is_group_admin=False`; grup tanpa admin aktif ditandai untuk peninjauan.
-- `safety_statuses`, `device_tokens` dihapus.
-- `audit_logs` dipertahankan (aktor menjadi `null`).
+- Tanpa atau dengan `password` yang salah → `400 VALIDATION_ERROR` (akun tidak berubah).
+- Dalam transaksi atomik: seluruh refresh token diblacklist, keanggotaan grup keluarga dihapus (grup tanpa anggota aktif tersisa ikut dihapus; grup multi-anggota yang kehilangan admin tunggal otomatis mempromosikan anggota aktif paling awal), undangan `pending` dibatalkan, alias & token perangkat dihapus, PII profil dikosongkan, `email` dianonimkan menjadi `deleted-<uuid>@sigap.invalid`, `is_active=False`, dan kata sandi dinonaktifkan.
 
-**Response 200:** `{ "status": "success", "message": "Akun dihapus." }`
+**Response 200:** `{ "status": "success", "message": "Akun dihapus" }`
 
 ---
 

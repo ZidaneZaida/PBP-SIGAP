@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -6,6 +7,7 @@ from apps.accounts.models import User
 
 class AuthFlowTest(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
 
     def _register(self, email="warga@example.com", password="SandiSigap2026"):
@@ -116,3 +118,130 @@ class AuthFlowTest(TestCase):
             self.assertEqual(self.client.patch(url, {"location_method": method}).status_code, 200)
             self.assertEqual(self.client.get(url).json()["data"]["location_method"], method)
         self.assertEqual(self.client.patch(url, {"location_method": "track"}).status_code, 400)
+
+    def test_ubah_kata_sandi_cabut_sesi_lama_dan_terbitkan_token_baru(self):
+        self._register(email="sandi@example.com")
+        login = self.client.post(
+            "/api/auth/login/",
+            {"email": "sandi@example.com", "password": "SandiSigap2026"},
+            format="json",
+        )
+        tokens = login.json()["data"]["tokens"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
+
+        bad = self.client.post(
+            "/api/auth/password/change/",
+            {"old_password": "SalahBanget1", "new_password": "SandiBaru2026!"},
+            format="json",
+        )
+        self.assertEqual(bad.status_code, 400)
+
+        res = self.client.post(
+            "/api/auth/password/change/",
+            {"old_password": "SandiSigap2026", "new_password": "SandiBaru2026!"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        new_tokens = res.json()["data"]["tokens"]
+        self.assertIn("access", new_tokens)
+        self.assertIn("refresh", new_tokens)
+
+        self.client.credentials()
+        self.assertEqual(
+            self.client.post(
+                "/api/auth/token/refresh/",
+                {"refresh": tokens["refresh"]},
+                format="json",
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/auth/token/refresh/",
+                {"refresh": new_tokens["refresh"]},
+                format="json",
+            ).status_code,
+            200,
+        )
+
+    def test_hapus_akun_wajib_sandi_dan_bersihkan_grup_keluarga(self):
+        from apps.family.models import FamilyGroup, FamilyMembership
+
+        self._register(email="hapus@example.com")
+        self._register(email="anggota@example.com")
+        owner = User.objects.get(email="hapus@example.com")
+        member = User.objects.get(email="anggota@example.com")
+
+        solo_group = FamilyGroup.objects.create(name="Grup Solo", created_by=owner)
+        FamilyMembership.objects.create(
+            family_group=solo_group,
+            user=owner,
+            is_group_admin=True,
+            status=FamilyMembership.Status.ACTIVE,
+        )
+        shared_group = FamilyGroup.objects.create(name="Grup Bersama", created_by=owner)
+        FamilyMembership.objects.create(
+            family_group=shared_group,
+            user=owner,
+            is_group_admin=True,
+            status=FamilyMembership.Status.ACTIVE,
+        )
+        FamilyMembership.objects.create(
+            family_group=shared_group,
+            user=member,
+            is_group_admin=False,
+            status=FamilyMembership.Status.ACTIVE,
+        )
+
+        login = self.client.post(
+            "/api/auth/login/",
+            {"email": "hapus@example.com", "password": "SandiSigap2026"},
+            format="json",
+        )
+        tokens = login.json()["data"]["tokens"]
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {tokens['access']}")
+
+        self.assertEqual(self.client.delete("/api/me/", {}, format="json").status_code, 400)
+        self.assertEqual(
+            self.client.delete(
+                "/api/me/", {"password": "SalahPassword1"}, format="json"
+            ).status_code,
+            400,
+        )
+        owner.refresh_from_db()
+        self.assertTrue(owner.is_active)
+
+        ok_res = self.client.delete(
+            "/api/me/", {"password": "SandiSigap2026"}, format="json"
+        )
+        self.assertEqual(ok_res.status_code, 200, ok_res.content)
+
+        owner.refresh_from_db()
+        self.assertFalse(owner.is_active)
+        self.assertTrue(owner.email.endswith("@sigap.invalid"))
+
+        # Grup solo terhapus, grup bersama mempromosikan anggota aktif jadi admin.
+        self.assertFalse(FamilyGroup.objects.filter(pk=solo_group.pk).exists())
+        member_ship = FamilyMembership.objects.get(
+            family_group=shared_group, user=member
+        )
+        self.assertTrue(member_ship.is_group_admin)
+
+        # Refresh token lama diblacklist dan login ulang dengan email lama ditolak.
+        self.client.credentials()
+        self.assertEqual(
+            self.client.post(
+                "/api/auth/token/refresh/",
+                {"refresh": tokens["refresh"]},
+                format="json",
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/auth/login/",
+                {"email": "hapus@example.com", "password": "SandiSigap2026"},
+                format="json",
+            ).status_code,
+            401,
+        )

@@ -4,6 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Plugin Google Services diterapkan kondisional: tanpa google-services.json,
+// Firebase tidak dapat diinisialisasi tetapi aplikasi tetap bisa dibangun.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.example.sigap"
     // permission_handler_android 14.x mensyaratkan compileSdk 37; SDK Flutter

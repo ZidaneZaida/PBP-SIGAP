@@ -36,6 +36,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   google_fonts: ^9.0.0
   http: ^1.2.0
+  http_parser: ^4.1.2
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
   shared_preferences: ^2.2.2
@@ -52,6 +53,9 @@ dependencies:
   audioplayers: ^6.8.1
   torch_light: ^2.0.0
   flutter_ble_peripheral: ^3.2.0
+  flutter_secure_storage: ^11.2.0
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
 
 dev_dependencies:
   flutter_test:

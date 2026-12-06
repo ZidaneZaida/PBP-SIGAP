@@ -15,6 +15,33 @@ environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env("SECRET_KEY", default="dev-insecure-key")
 DEBUG = env.bool("DEBUG", default=False)
+
+# --------------------------------------------------------------------------
+# Guard SECRET_KEY produksi — gagal cepat lebih baik daripada jalan dengan
+# kunci yang bisa ditebak (memungkinkan pemalsuan token sesi/JWT).
+# --------------------------------------------------------------------------
+if not DEBUG and "test" not in sys.argv:
+    # Perlakukan perintah yang hanya membangun artefak statis seperti "test":
+    # koleksi static tidak memakai SECRET_KEY untuk menandatangani apa pun.
+    _artifact_only_command = any(
+        cmd in sys.argv for cmd in ("collectstatic", "findstatic")
+    )
+    if (
+        not SECRET_KEY
+        or SECRET_KEY == "dev-insecure-key"
+        or (
+            len(SECRET_KEY) < 50
+            and not _artifact_only_command
+            and not env.bool("ALLOW_SHORT_SECRET_KEY", default=False)
+        )
+    ):
+        raise ImproperlyConfigured(
+            "SECRET_KEY wajib diisi dengan string acak minimal 50 karakter "
+            "saat DEBUG=False. Untuk build artefak statis (collectstatic saat "
+            "CI) set ALLOW_SHORT_SECRET_KEY=True. Contoh generate: "
+            "python -c \"import secrets; print(secrets.token_urlsafe(64))\""
+        )
+
 ALLOWED_HOSTS = env.list(
     "ALLOWED_HOSTS",
     default=["localhost", "127.0.0.1", ".onrender.com", ".vercel.app"],
@@ -198,6 +225,9 @@ REST_FRAMEWORK = {
         "login": "5/10min",
         "register": "20/hour",
         "password_reset": "5/hour",
+        "password_reset_confirm": "10/hour",
+        "password_change": "5/hour",
+        "account_delete": "5/hour",
         # Laporan kerusakan dikirim saat koneksi pulih; batas longgar tapi
         # tetap mencegah satu klien membanjiri antrean verifikasi BPBD.
         "damage_report": "30/hour",
@@ -268,7 +298,13 @@ if not DEBUG and "test" not in sys.argv:
     SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=True)
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_HSTS_SECONDS = 0  # 0 di free tier agar rollback mudah
+    # Default aman untuk produksi; set SECURE_HSTS_SECONDS=0 lewat env bila
+    # perlu rollback cepat (mis. sertifikat salah konfigurasi).
+    SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=31536000)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool(
+        "SECURE_HSTS_INCLUDE_SUBDOMAINS", default=True
+    )
+    SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=True)
 
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
@@ -299,6 +335,10 @@ SUPABASE_BUCKET_DAMAGE = env("SUPABASE_BUCKET_DAMAGE", default="damage-reports")
 
 INTERNAL_SYNC_TOKEN = env("INTERNAL_SYNC_TOKEN", default="")
 FRONTEND_BASE_URL = env("FRONTEND_BASE_URL", default="http://localhost:3000")
+PUBLIC_BASE_URL = env(
+    "PUBLIC_BASE_URL",
+    default=env("FRONTEND_BASE_URL", default="http://localhost:8000"),
+)
 
 BMKG_GEMPA_URL = env(
     "BMKG_GEMPA_URL",

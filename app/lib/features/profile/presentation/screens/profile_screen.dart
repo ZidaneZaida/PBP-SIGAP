@@ -1,24 +1,26 @@
-import 'package:sigap/core/network/api_client.dart';
-import 'package:sigap/core/network/api_config.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:sigap/core/network/api_client.dart';
+import 'package:sigap/core/network/api_config.dart';
 import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/core/widgets/sigap_logo.dart';
 import 'package:sigap/features/alerts/presentation/screens/alerts_screen.dart';
+import 'package:sigap/features/auth/data/auth_service.dart';
 import 'package:sigap/features/family/presentation/screens/family_assistance_screen.dart';
 import 'package:sigap/features/map/presentation/screens/risk_map_screen.dart';
 import 'package:sigap/features/settings/presentation/screens/settings_screen.dart';
 
-/// Screen Profil SIGAP Kota Padang
-/// Mengimplementasikan secara presisi desain:
-/// "SIGAP mobile — Profil — iPhone 17 Pro.svg"
+/// Screen Profil SIGAP Kota Padang.
 class ProfileScreen extends StatefulWidget {
   final VoidCallback? onNavigateToDashboard;
   final VoidCallback? onNavigateToAlerts;
   final VoidCallback? onNavigateToMap;
   final VoidCallback? onNavigateToFamily;
   final VoidCallback? onNavigateToSettings;
+  final AuthService? authService;
+  final ImagePicker? imagePicker;
 
   const ProfileScreen({
     super.key,
@@ -27,6 +29,8 @@ class ProfileScreen extends StatefulWidget {
     this.onNavigateToMap,
     this.onNavigateToFamily,
     this.onNavigateToSettings,
+    this.authService,
+    this.imagePicker,
   });
 
   @override
@@ -41,8 +45,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late final TextEditingController _addressController;
 
   String _sigapId = '';
+  String _photoUrl = '';
   String? _error;
   bool _busy = true;
+  bool _uploadingPhoto = false;
+  late final AuthService _authService = widget.authService ?? AuthService();
+  late final ImagePicker _picker = widget.imagePicker ?? ImagePicker();
 
   @override
   void initState() {
@@ -72,6 +80,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _emailController.text = d['email'] as String;
       _phoneController.text = d['profile']?['phone'] ?? '';
       _addressController.text = d['profile']?['address_note'] ?? '';
+      _photoUrl = d['profile']?['photo_url']?.toString() ?? '';
       setState(() {
         _busy = false;
         _error = null;
@@ -98,13 +107,82 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return (words[0][0] + words[1][0]).toUpperCase();
   }
 
-  IconData? _avatarBadgeIcon;
-  Color _avatarBgColor = AppColors.mintAccent;
-  Color _avatarTextColor = AppColors.primaryDark;
+  /// Menentukan tipe MIME gambar yang diizinkan server dari nama berkas.
+  String? _resolveImageMime(String filename) {
+    final lower = filename.toLowerCase();
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+      return 'image/jpeg';
+    }
+    if (lower.endsWith('.png')) {
+      return 'image/png';
+    }
+    return null;
+  }
 
-  // ==========================================
-  // ACTION HANDLERS
-  // ==========================================
+  /// Memilih foto dari [source], memvalidasi format/ukuran, lalu mengunggahnya ke backend.
+  Future<void> _pickAndUploadPhoto(ImageSource source) async {
+    if (_uploadingPhoto) return;
+    const maxBytes = 5 * 1024 * 1024;
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
+      if (picked == null || !mounted) return;
+
+      final filename = picked.name.isNotEmpty ? picked.name : 'avatar.jpg';
+      final mimeType = _resolveImageMime(filename);
+      if (mimeType == null) {
+        _showSnack('Format foto harus JPEG atau PNG.', isError: true);
+        return;
+      }
+
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      if (bytes.length > maxBytes) {
+        _showSnack('Ukuran foto melebihi batas 5 MB.', isError: true);
+        return;
+      }
+
+      setState(() => _uploadingPhoto = true);
+      final uploadedUrl = await _authService.uploadProfilePhoto(
+        bytes: bytes,
+        filename: filename,
+        mimeType: mimeType,
+      );
+      if (!mounted) return;
+      setState(() => _photoUrl = uploadedUrl);
+      _showSnack('Foto profil berhasil diperbarui.');
+    } on ApiException catch (e) {
+      if (mounted) {
+        _showSnack(e.firstErrorMessage, isError: true);
+      }
+    } catch (_) {
+      if (mounted) {
+        _showSnack('Gagal mengunggah foto profil. Coba lagi.', isError: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _uploadingPhoto = false);
+      }
+    }
+  }
+
+  /// Menampilkan pesan status singkat di bagian bawah layar.
+  void _showSnack(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor:
+              isError ? Colors.red.shade700 : AppColors.primaryDark,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
 
   void _showPhotoOptionsModal() {
     showModalBottomSheet(
@@ -139,7 +217,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
               ),
               subtitle: Text(
-                'Gunakan kamera ponsel untuk swafoto profil',
+                'Gunakan kamera ponsel untuk swafoto profil (maks. 5 MB)',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12,
                   color: AppColors.textSlate,
@@ -147,20 +225,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               onTap: () {
                 Navigator.pop(ctx);
-                setState(() {
-                  _avatarBgColor = AppColors.primaryDark;
-                  _avatarTextColor = Colors.white;
-                  _avatarBadgeIcon = Icons.camera_alt_rounded;
-                });
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Foto profil berhasil diperbarui via kamera! 📸',
-                    ),
-                    backgroundColor: AppColors.primaryDark,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
+                _pickAndUploadPhoto(ImageSource.camera);
               },
             ),
             const Divider(color: AppColors.borderLight),
@@ -175,7 +240,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
               ),
               subtitle: Text(
-                'Pilih foto dari penyimpanan galeri perangkat',
+                'Pilih foto JPEG/PNG dari penyimpanan perangkat',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12,
                   color: AppColors.textSlate,
@@ -183,20 +248,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               onTap: () {
                 Navigator.pop(ctx);
-                setState(() {
-                  _avatarBgColor = const Color(0xFF0284C7);
-                  _avatarTextColor = Colors.white;
-                  _avatarBadgeIcon = Icons.check_circle_rounded;
-                });
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Foto profil berhasil dipilih dari galeri! 🖼️',
-                    ),
-                    backgroundColor: AppColors.safeGreen,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
+                _pickAndUploadPhoto(ImageSource.gallery);
               },
             ),
           ],
@@ -218,15 +270,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
           },
         },
       );
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Profil berhasil disimpan.')),
         );
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Perubahan belum terkonfirmasi.')),
         );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -331,8 +385,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(width: 14),
-            GestureDetector(
-              onTap: () {
+            IconButton(
+              tooltip: 'Pengaturan',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              onPressed: () {
                 if (widget.onNavigateToSettings != null) {
                   widget.onNavigateToSettings!();
                 } else {
@@ -351,7 +408,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   );
                 }
               },
-              child: const Icon(
+              icon: const Icon(
                 Icons.settings_outlined,
                 size: 20,
                 color: AppColors.primaryDark,
@@ -391,7 +448,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           Row(
             children: [
-              // Initials Avatar Circle
+              // Avatar Foto atau Inisial
               Stack(
                 children: [
                   Container(
@@ -399,37 +456,60 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     height: 60,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: _avatarBgColor,
+                      color: AppColors.mintAccent,
                       border: Border.all(
                         color: AppColors.primaryDark,
                         width: 1.2,
                       ),
                     ),
-                    child: Center(
-                      child: Text(
-                        _initials,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: _avatarTextColor,
-                        ),
-                      ),
+                    child: ClipOval(
+                      child: _photoUrl.isNotEmpty
+                          ? Image.network(
+                              _photoUrl,
+                              width: 60,
+                              height: 60,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Center(
+                                child: Text(
+                                  _initials,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primaryDark,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : Center(
+                              child: Text(
+                                _initials,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.primaryDark,
+                                ),
+                              ),
+                            ),
                     ),
                   ),
-                  if (_avatarBadgeIcon != null)
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
+                  if (_uploadingPhoto)
+                    Positioned.fill(
                       child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: const BoxDecoration(
-                          color: AppColors.safeGreen,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.45),
                           shape: BoxShape.circle,
                         ),
-                        child: Icon(
-                          _avatarBadgeIcon,
-                          size: 13,
-                          color: Colors.white,
+                        child: const Center(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.white,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -477,9 +557,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              onPressed: _showPhotoOptionsModal,
+              onPressed: _uploadingPhoto ? null : _showPhotoOptionsModal,
               child: Text(
-                'GANTI FOTO',
+                _uploadingPhoto ? 'MENGUNGGAH...' : 'GANTI FOTO',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w800,

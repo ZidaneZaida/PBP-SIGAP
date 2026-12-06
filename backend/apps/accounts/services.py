@@ -18,13 +18,15 @@ ALLOWED_PHOTO_TYPES = {"image/jpeg": "jpg", "image/png": "png"}
 
 
 def build_reset_link(user):
+    """Membangun tautan halaman web reset kata sandi pada server publik SIGAP."""
     uid = urlsafe_base64_encode(force_bytes(user.pk))
     token = default_token_generator.make_token(user)
-    base = settings.FRONTEND_BASE_URL.rstrip("/")
-    return f"{base}/reset-password?uid={uid}&token={token}"
+    base = settings.PUBLIC_BASE_URL.rstrip("/")
+    return f"{base}/reset-password/?uid={uid}&token={token}"
 
 
 def send_password_reset_email(user):
+    """Mengirim email berisi tautan reset kata sandi satu kali pakai."""
     link = build_reset_link(user)
     send_mail(
         subject="Reset kata sandi SIGAP",

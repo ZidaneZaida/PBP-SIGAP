@@ -4,8 +4,11 @@ from django.contrib import admin
 from django.http import JsonResponse
 from django.urls import include, path
 
+from apps.accounts.web_views import PasswordResetPageView
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("reset-password/", PasswordResetPageView.as_view(), name="password-reset-page"),
     path("api/", include("apps.common.urls")),
     path("api/", include("apps.accounts.urls")),
     path("api/", include("apps.alerts.urls")),

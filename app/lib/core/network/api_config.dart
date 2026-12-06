@@ -15,8 +15,12 @@ class ApiConfig {
   static const String login = '/api/auth/login/';
   static const String refresh = '/api/auth/token/refresh/';
   static const String logout = '/api/auth/logout/';
+  static const String passwordReset = '/api/auth/password/reset/';
+  static const String passwordChange = '/api/auth/password/change/';
   static const String me = '/api/me/';
+  static const String uploadPhoto = '/api/me/upload-photo/';
   static const String preferences = '/api/me/preferences/';
+  static const String deviceToken = '/api/me/device-token/';
 
   // Public & Content endpoints
   static const String health = '/api/health/';

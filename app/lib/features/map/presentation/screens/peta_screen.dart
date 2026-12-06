@@ -988,28 +988,10 @@ class _PetaScreenState extends State<PetaScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Tombol Titik Kumpul Keluarga
-          FloatingActionButton.small(
-            heroTag: 'family_meeting_point_btn',
-            backgroundColor: Colors.green,
-            foregroundColor: Colors.white,
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'Titik kumpul keluarga belum tersedia. Fitur ini belum terhubung ke data.',
-                  ),
-                ),
-              );
-            },
-            elevation: 4,
-            child: const Icon(Icons.family_restroom, size: 20),
-          ),
-          const SizedBox(height: 8),
-
           // Tombol Pusatkan ke Lokasi Pengguna ("My Location")
           FloatingActionButton.small(
             heroTag: 'my_location_btn',
+            tooltip: 'Lokasi saya',
             backgroundColor: Colors.white,
             foregroundColor: const Color(0xFF2563EB),
             onPressed: _moveToMyLocation,
@@ -1021,6 +1003,7 @@ class _PetaScreenState extends State<PetaScreen>
           // Tombol Reset ke Pusat Kota Padang
           FloatingActionButton.small(
             heroTag: 'center_padang_btn',
+            tooltip: 'Pusatkan ke Kota Padang',
             backgroundColor: Colors.white,
             foregroundColor: AppColors.primaryDark,
             onPressed: _moveToPadangCenter,

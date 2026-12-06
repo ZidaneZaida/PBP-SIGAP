@@ -264,6 +264,12 @@ CREATE TABLE $tableName (
       whereArgs: [reportId],
     );
   }
+
+  /// Menghapus seluruh laporan lokal di database SQLite.
+  Future<void> clearAll() async {
+    final db = await _openDatabase();
+    await db.delete(tableName);
+  }
 }
 
 /// Fallback store berbasis `SharedPreferences` untuk lingkungan pengujian Dart VM
@@ -347,6 +353,12 @@ class SharedPrefsFallbackDamageReportStore implements DamageReportLocalStore {
       throw StateError('Penyimpanan fallback gagal menandai status sinkron.');
     }
   }
+
+  /// Menghapus seluruh laporan lokal di penyimpanan fallback SharedPreferences.
+  Future<void> clearAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(storageKey);
+  }
 }
 
 /// Wrapper adaptif: memakai [SqfliteDamageReportStore] secara utama di perangkat
@@ -404,4 +416,24 @@ class ResilientDamageReportStore implements DamageReportLocalStore {
   @override
   Future<void> markSynced(String reportId, DateTime syncedAt) =>
       _runWithFallback((store) => store.markSynced(reportId, syncedAt));
+
+  /// Menghapus seluruh data laporan kerusakan lokal (SQLite maupun fallback).
+  Future<void> clearAll() async {
+    await _fallback.clearAll();
+    if (!_useFallback) {
+      try {
+        await _primary.clearAll();
+      } on MissingPluginException {
+        _useFallback = true;
+      } on UnsupportedError {
+        _useFallback = true;
+      } on StateError catch (e) {
+        if (e.message.toLowerCase().contains('databasefactory')) {
+          _useFallback = true;
+        } else {
+          rethrow;
+        }
+      }
+    }
+  }
 }

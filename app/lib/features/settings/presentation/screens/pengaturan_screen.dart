@@ -5,6 +5,7 @@ import 'package:sigap/core/network/api_config.dart';
 import 'package:sigap/features/auth/data/auth_service.dart';
 import 'package:sigap/features/auth/presentation/screens/login_screen.dart';
 import 'package:sigap/features/profile/presentation/screens/profile_screen.dart';
+import 'package:sigap/features/settings/presentation/widgets/account_security_sheets.dart';
 import 'package:sigap/widgets/checklist_tas_siaga.dart';
 
 class PengaturanScreen extends StatefulWidget {
@@ -12,6 +13,7 @@ class PengaturanScreen extends StatefulWidget {
   final VoidCallback? onNavigateToAlerts;
   final VoidCallback? onNavigateToMap;
   final VoidCallback? onNavigateToFamily;
+  final AuthService? authService;
 
   const PengaturanScreen({
     super.key,
@@ -19,6 +21,7 @@ class PengaturanScreen extends StatefulWidget {
     this.onNavigateToAlerts,
     this.onNavigateToMap,
     this.onNavigateToFamily,
+    this.authService,
   });
 
   @override
@@ -73,13 +76,15 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
         FutureBuilder<Map<String, dynamic>>(
           future: prefs,
           builder: (context, s) {
-            if (s.connectionState != ConnectionState.done)
+            if (s.connectionState != ConnectionState.done) {
               return const LinearProgressIndicator();
-            if (!s.hasData)
+            }
+            if (!s.hasData) {
               return TextButton(
                 onPressed: () => setState(() => prefs = load()),
                 child: const Text('Preferensi gagal dimuat · Coba lagi'),
               );
+            }
             return Column(
               children: [
                 DropdownButtonFormField<String>(decoration:const InputDecoration(labelText:'Metode lokasi pilihan'),initialValue:s.requireData['location_method'],items:[for(final e in locationMethods.entries) DropdownMenuItem(value:e.key,child:Text(e.value))],onChanged:saving?null:(v){if(v!=null)save('location_method',v);}),
@@ -103,6 +108,14 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
           ),
         ),
         ListTile(
+          title: const Text('Ubah kata sandi'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => showChangePasswordSheet(
+            context,
+            authService: widget.authService,
+          ),
+        ),
+        ListTile(
           title: const Text('Keluar akun'),
           onTap: () async {
             final yes = await showDialog<bool>(
@@ -122,7 +135,7 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
               ),
             );
             if (yes != true) return;
-            await AuthService().logout();
+            await (widget.authService ?? AuthService()).logout();
             if (!context.mounted) return;
             Navigator.pushAndRemoveUntil(
               context,
@@ -130,6 +143,22 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
               (_) => false,
             );
           },
+        ),
+        const Divider(height: 24),
+        ListTile(
+          leading: Icon(Icons.delete_forever_outlined, color: Colors.red.shade700),
+          title: Text(
+            'Hapus akun',
+            style: TextStyle(
+              color: Colors.red.shade700,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          subtitle: const Text('Menghapus akun permanen dan mencabut semua sesi'),
+          onTap: () => showDeleteAccountSheet(
+            context,
+            authService: widget.authService,
+          ),
         ),
       ],
     ),

@@ -3,7 +3,7 @@
 Checklist eksekusi berdasarkan `revisi-sigap-zidan.md` (v2.1-Finalized).
 Centang hanya setelah QA lulus dan dokumentasi terkait diperbarui.
 
-**Terakhir diperbarui:** 2026-11-28
+**Terakhir diperbarui:** 2026-12-05
 
 ---
 
@@ -68,6 +68,18 @@ Centang hanya setelah QA lulus dan dokumentasi terkait diperbarui.
 - [ ] QA-02 verifikasi akurasi heatmap setelah sync
 - [ ] Regression test FE (widget test alur Vision)
 
+## Fase G — Kesiapan Rilis (Fase 0–2)
+
+- [x] **T0.1–T0.2** Baseline widget test diperbarui & 6 info lint dibersihkan
+- [x] **T1.1** Hapus tombol/alur palsu Masuk & Daftar dengan Google + `social_icons.dart`
+- [x] **T1.2–T1.3** Alur Lupa Kata Sandi FE → `POST /api/auth/password/reset/` + halaman web `/reset-password/` dengan header `no-store`/`no-referrer` & pencabutan token
+- [x] **T1.4** Unggah foto profil sungguhan (`ImagePicker` + `postMultipart` + validasi JPEG/PNG ≤ 5 MB)
+- [x] **T1.5–T1.6** Hapus FAB titik kumpul palsu di Peta, simpan titik temu pribadi secara persisten lokal, dan pull-to-refresh Keluarga nyata
+- [x] **T1.7** Sanitasi pesan galat jaringan/exception & penyelarasan input login ke Email
+- [x] **T2.1–T2.3** Migrasi token JWT & data user ke `flutter_secure_storage`, auto-refresh JWT single-flight, dan penanganan sesi berakhir global
+- [x] **T2.4–T2.5** Ubah kata sandi (pencabutan sesi perangkat lain) & hapus akun dengan re-autentikasi kata sandi + pembersihan grup/data lokal
+- [ ] **Fase 3–6 (Roadmap)** Application ID rilis, keystore, Kebijakan Privasi & S&K, penyedia tile peta produksi, FCM push notification di aplikasi, dan hardening backend (Redis throttle, wajib `SECRET_KEY`, HSTS, Sentry)
+
 ---
 
 ## Aturan kerja (disepakati)
@@ -102,7 +114,7 @@ Centang hanya setelah QA lulus dan dokumentasi terkait diperbarui.
 | Privasi | Koordinat suar hanya di memori (tidak dipersistensi/diunggah) | ✅ |
 | Least privilege | `RECORD_AUDIO` & `WRITE_EXTERNAL_STORAGE` dihapus dari manifest gabungan | ✅ |
 | Keselamatan UX | "Hentikan semua suar" wajib konfirmasi (aksi tak mudah dibalik) | ✅ |
-| Belum | Rotasi/penyimpanan token JWT di secure storage (saat ini SharedPreferences) | ⬜ |
+| Sesi | Rotasi/penyimpanan token JWT di secure storage (`flutter_secure_storage` + migrasi) | ✅ |
 | Belum | Rate limit endpoint `officer/*` terpisah dari throttle anon | ⬜ |
 
 ---
@@ -121,3 +133,6 @@ Centang hanya setelah QA lulus dan dokumentasi terkait diperbarui.
 | 2026-11-29 | BLE memakai `flutter_ble_peripheral`, bukan `flutter_blue_plus` | v2 hanya central; beacon butuh mode peripheral/advertising |
 | 2026-11-29 | Sirene WAV dibangkitkan di runtime | Tanpa aset biner & tanpa lisensi audio pihak ketiga |
 | 2026-11-29 | `compileSdk` di-pin 37 + `flutter_tts` dinaikkan ke 4.2.5 | `permission_handler_android` 14.x menuntut SDK 37; flutter_tts 3.8.5 masih compileSdk 31 sehingga build gagal |
+| 2026-12-05 | Tombol Google Sign-In dihapus sementara; fokus ke email/sandi | Menghindari kontrol palsu sebelum konfigurasi OAuth/Firebase Google Sign-In asli |
+| 2026-12-05 | Reset kata sandi disajikan lewat halaman web Django `/reset-password/` | Belum ada frontend web terpisah (`FRONTEND_BASE_URL` lama mengarah ke `localhost:3000`) |
+| 2026-12-05 | `DELETE /api/me/` mewajibkan re-autentikasi `password` + promosi admin grup | Mencegah penghapusan akun dari token curian dan mencegah grup keluarga kehilangan admin |

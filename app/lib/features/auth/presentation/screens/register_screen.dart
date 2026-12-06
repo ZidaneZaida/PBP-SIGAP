@@ -2,29 +2,32 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/widgets/social_icons.dart';
+import '../../../../core/validation/validators.dart';
 import '../../../dashboard/presentation/screens/dashboard_screen.dart';
 import '../../data/auth_service.dart';
 import 'login_screen.dart';
 
-/// Screen Registrasi SIGAP (Siaga Bencana Kota Padang)
-/// 
+/// Screen Registrasi SIGAP (Siaga Bencana Kota Padang).
+///
 /// Gaya Visual: Clean UI, background putih/off-white lega,
 /// Dark Forest Green sebagai warna primary.
-/// 
+///
 /// Komponen:
 /// - Header: Logo SIGAP, "Buat Akun SIGAP", dan sub-teks
-/// - Form: 
+/// - Form:
 ///   a. Nama Lengkap
 ///   b. Nomor HP / WhatsApp (Ditandai wajib untuk darurat)
 ///   c. Email
-///   d. Kata Sandi (dengan toggle obscure)
+///   d. Kata Sandi (dengan toggle obscure ber-tooltip)
 /// - Checkbox: Persetujuan Syarat & Kebijakan Privasi data lokasi
-/// - Tombol Aksi: Primary "BUAT AKUN", divider "atau", outline "Daftar dengan Google"
+/// - Tombol Aksi: Primary "BUAT AKUN"
 /// - Navigasi Bawah: "Sudah punya akun? Masuk di sini" -> LoginScreen
-/// - Footer Paling Penting: "🚨 MASUK TANPA AKUN (MODE DARURAT)" -> bypass autentikasi
+/// - Footer Darurat: "MASUK TANPA AKUN (MODE DARURAT)" -> bypass autentikasi
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({super.key});
+  /// Service autentikasi opsional (dapat disuntikkan untuk pengujian).
+  final AuthService? authService;
+
+  const RegisterScreen({super.key, this.authService});
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
@@ -36,6 +39,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  late final AuthService _authService = widget.authService ?? AuthService();
 
   bool _isPasswordVisible = false;
   bool _agreeToTerms = false;
@@ -83,7 +87,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final user = await AuthService().register(
+      final user = await _authService.register(
         email: email,
         password: password,
         fullName: name,
@@ -142,14 +146,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         ),
       );
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() => _isLoading = false);
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Terjadi kesalahan: $e',
+            'Terjadi kesalahan tak terduga. Silakan coba lagi.',
             style: GoogleFonts.plusJakartaSans(fontSize: 13),
           ),
           backgroundColor: Colors.red.shade700,
@@ -159,39 +163,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
-  void _handleGoogleRegister() async {
-    setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 700));
-
-    if (!mounted) return;
-    setState(() => _isLoading = false);
-
-    const userName = 'Ahmad Zaki';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
-            const SizedBox(width: 10),
-            const Text('Akun SIGAP berhasil didaftarkan via Google!'),
-          ],
-        ),
-        backgroundColor: AppColors.primaryDark,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
-
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(
-        builder: (context) => const DashboardScreen(userName: userName),
-      ),
-      (route) => false,
-    );
-  }
-
+  /// Membuka mode darurat tanpa akun langsung ke Dashboard.
   void _handleEmergencyBypass() {
-    // Bypass autentikasi langsung ke Dashboard tanpa login/register
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (context) => const DashboardScreen(
@@ -377,16 +350,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         hint: 'nama@email.com',
                         icon: Icons.mail_outline_rounded,
                       ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return 'Alamat email tidak boleh kosong';
-                        }
-                        final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-                        if (!emailRegex.hasMatch(value.trim())) {
-                          return 'Format email tidak valid';
-                        }
-                        return null;
-                      },
+                      validator: Validators.email,
                     ),
 
                     const SizedBox(height: 16),
@@ -414,6 +378,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           size: 21,
                         ),
                         suffixIcon: IconButton(
+                          tooltip: _isPasswordVisible
+                              ? 'Sembunyikan kata sandi'
+                              : 'Tampilkan kata sandi',
                           icon: Icon(
                             _isPasswordVisible
                                 ? Icons.visibility_outlined
@@ -443,15 +410,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                       ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Kata sandi tidak boleh kosong';
-                        }
-                        if (value.length < 8) {
-                          return 'Kata sandi minimal 8 karakter';
-                        }
-                        return null;
-                      },
+                      validator: Validators.passwordMin8,
                     ),
 
                     const SizedBox(height: 16),
@@ -532,59 +491,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   letterSpacing: 0.8,
                                 ),
                               ),
-                      ),
-                    ),
-
-                    const SizedBox(height: 18),
-
-                    // Divider: "atau"
-                    Row(
-                      children: [
-                        const Expanded(child: Divider(color: AppColors.borderLight, thickness: 1)),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: Text(
-                            'atau',
-                            style: GoogleFonts.plusJakartaSans(
-                              fontSize: 12.5,
-                              color: AppColors.textSlate,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        const Expanded(child: Divider(color: AppColors.borderLight, thickness: 1)),
-                      ],
-                    ),
-
-                    const SizedBox(height: 18),
-
-                    // Tombol Outline: "Daftar dengan Google"
-                    SizedBox(
-                      height: 50,
-                      child: OutlinedButton(
-                        onPressed: _isLoading ? null : _handleGoogleRegister,
-                        style: OutlinedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          side: const BorderSide(color: AppColors.borderLight, width: 1.2),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const GoogleLogo(size: 20),
-                            const SizedBox(width: 10),
-                            Text(
-                              'Daftar dengan Google',
-                              style: GoogleFonts.plusJakartaSans(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textDark,
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
                     ),
 
