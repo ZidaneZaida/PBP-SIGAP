@@ -115,9 +115,8 @@ class _LocationPickerState extends State<LocationPicker> {
                 ),
                 children: [
                   TileLayer(
-                    urlTemplate:
-                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'id.sigap.padang.siaga',
+                    urlTemplate: ApiConfig.mapTileUrl,
+                    userAgentPackageName: ApiConfig.mapUserAgentPackage,
                   ),
                   if (point != null)
                     MarkerLayer(
@@ -128,8 +127,8 @@ class _LocationPickerState extends State<LocationPicker> {
                         ),
                       ],
                     ),
-                  const SimpleAttributionWidget(
-                    source: Text('OpenStreetMap contributors'),
+                  SimpleAttributionWidget(
+                    source: Text(ApiConfig.mapAttribution),
                   ),
                 ],
               ),

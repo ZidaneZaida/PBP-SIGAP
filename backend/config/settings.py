@@ -334,6 +334,12 @@ SUPABASE_BUCKET_AVATARS = env("SUPABASE_BUCKET_AVATARS", default="avatars")
 SUPABASE_BUCKET_DAMAGE = env("SUPABASE_BUCKET_DAMAGE", default="damage-reports")
 
 INTERNAL_SYNC_TOKEN = env("INTERNAL_SYNC_TOKEN", default="")
+
+# Kontak di /privacy/, /terms/, /account-deletion/.
+# ponytail: default placeholder; wajib diisi env sebelum URL dipakai di Play Console.
+LEGAL_CONTACT_NAME = env("LEGAL_CONTACT_NAME", default="Tim SIGAP")
+LEGAL_CONTACT_EMAIL = env("LEGAL_CONTACT_EMAIL", default="") or "[EMAIL KONTAK]"
+LEGAL_EFFECTIVE_DATE = env("LEGAL_EFFECTIVE_DATE", default="7 Desember 2026")
 FRONTEND_BASE_URL = env("FRONTEND_BASE_URL", default="http://localhost:3000")
 PUBLIC_BASE_URL = env(
     "PUBLIC_BASE_URL",

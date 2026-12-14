@@ -18,7 +18,7 @@ Dokumen ini adalah panduan kerja tunggal (single source of truth) bagi agen atau
 | **Ambang darurat** | Gempa BMKG `magnitude >= 5.0` memicu mode darurat + push; `expires_at` = 3 jam. Gempa kecil tetap dicatat untuk riwayat tanpa memicu mode darurat. |
 | **Demo pameran** | `manage.py send_test_alert` — membuat alert berlabel **[LATIHAN]** dan mengirim lewat jalur push & mode darurat yang sama dengan gempa nyata. Tombol simulasi lokal hanya ada di build `ENABLE_DEMO_CONTROLS=true`. |
 | **Django Admin** | Tidak dibuat dashboard petugas. Django Admin bawaan hanya untuk koreksi data darurat (mis. mengakhiri alert keliru). |
-| **Tile peta** | **CARTO Basemaps** (wajib API key sejak 2026; gratis non-komersial ±5 juta tile/bulan). URL & key lewat `--dart-define` (`MAP_TILE_URL`, `MAP_TILE_KEY`). |
+| **Tile peta** | **CARTO Basemaps** (wajib API key sejak 2026; gratis non-komersial ±5 juta tile/bulan). Key lewat `--dart-define=MAP_TILE_KEY` (URL Voyager tetap di `ApiConfig`). |
 | **Push notification** | FCM Android = **P0** (inti fitur "gempa otomatis"). Push web ditunda; web cukup memanggil `/api/alerts/latest/` saat dibuka. |
 | **SIGAP-Vision** | Tetap tampil dengan label simulasi, **dikerjakan paling akhir** setelah semua fitur lain siap dan dataset ML tersedia. |
 | **Akun eksternal** | Firebase, Supabase (`avatars`), Brevo, CARTO, cron-job.org — panduan di `docs/setup-layanan-eksternal.md`. |
@@ -173,12 +173,25 @@ Catatan: **T3.1 (ganti Application ID/ikon) tetap ditunda** sesuai §0 (nama bel
   - `app/lib/features/settings/presentation/screens/pengaturan_screen.dart`: tambahkan menu `"Kebijakan Privasi & Syarat Ketentuan"` serta informasi versi aplikasi & disclaimer sumber data.
 - **Kriteria selesai:** Checkbox di halaman registrasi tidak lagi merujuk dokumen fiktif; URL publik `/privacy/` dan `/account-deletion/` siap dipakai di Google Play Console & pameran.
 
+**Status: SELESAI 2026-12-07 (kode).** Sisa manual: isi `LEGAL_CONTACT_EMAIL` (`docs/setup-layanan-eksternal.md` §8). Sebelum diisi, halaman menampilkan `[EMAIL KONTAK]`.
+- Backend: `apps/common/web_views.py` (`LegalPageView`), template `common/legal_base.html` + `privacy_policy.html`, `terms.html`, `account_deletion.html`; route di `config/urls.py`; env `LEGAL_CONTACT_NAME`, `LEGAL_CONTACT_EMAIL`, `LEGAL_EFFECTIVE_DATE` di `settings.py` dan `.env.example`.
+- Isi halaman mengikuti kode: hapus akun menganonimkan akun; laporan kerusakan, riwayat status keselamatan, dan file foto di storage tetap tersimpan tanpa identitas, bisa diminta hapus lewat email.
+- Frontend: dependensi baru `url_launcher`; `widgets/legal_links.dart` (tautan di registrasi + `openLegalPage`); menu "Kebijakan Privasi & Syarat Ketentuan", versi `SIGAP 1.0.0` (statis), dan disclaimer BMKG di Pengaturan; `<queries>` VIEW https di `AndroidManifest.xml`.
+- Tes: `apps/common/tests/test_legal_pages.py` (3 tes); `widget_test.dart` memastikan tautan tampil. Backend 100 tes OK, `check --deploy` 0 issue, `flutter test` 117 lulus.
+
 #### T4.2 Migrasi Tile Peta Produksi & Verifikasi Atribusi *(butuh Q2)*
 - **Masalah saat ini:** `app/lib/features/map/presentation/screens/peta_screen.dart` (baris 669) dan `app/lib/widgets/location_picker.dart` (baris 117) masih memakai `https://tile.openstreetmap.org/{z}/{x}/{y}.png` secara langsung. Selain melanggar OSM Tile Usage Policy untuk aplikasi produksi, `peta_screen.dart` belum menampilkan `SimpleAttributionWidget` (baru ada di `location_picker.dart`).
 - **Target file:**
   - `app/lib/core/network/api_config.dart`: tambahkan `mapTileUrl` (`String.fromEnvironment('MAP_TILE_URL', defaultValue: ...)`) dan `mapAttributionLabel`, serta selaraskan `userAgentPackageName` dengan Application ID final dari T3.1.
   - `app/lib/features/map/presentation/screens/peta_screen.dart` & `app/lib/widgets/location_picker.dart`: konsumsi `ApiConfig.mapTileUrl` dan pastikan keduanya menampilkan `RichAttributionWidget` / `SimpleAttributionWidget` (`© OpenStreetMap contributors` + nama penyedia tile) yang terlihat jelas dan tidak tertutup kontrol lain.
 - **Kriteria selesai:** Tile URL dapat diganti saat build tanpa mengubah kode; atribusi tampil di kedua peta; tidak ada warning kebijakan OSM saat memakai penyedia tile produksi.
+
+**Status: SELESAI 2026-12-07 (kode).** Sisa manual: minta key CARTO (`docs/setup-layanan-eksternal.md` §2).
+- `app/lib/core/network/api_config.dart`: `mapTileKey` (`--dart-define=MAP_TILE_KEY`), `mapTileUrl` (CARTO Voyager `rastertiles/voyager/{z}/{x}/{y}.png?key=`; fallback OSM publik bila key kosong agar dev & `flutter test` jalan), `mapAttribution`, `mapUserAgentPackage`.
+- `peta_screen.dart` & `location_picker.dart`: memakai `ApiConfig`. Atribusi `peta_screen` ditaruh kiri sejajar tombol kontrol (`bottom: 230`) karena kartu navigasi bawah menutupi pojok bawah.
+- `MAP_TILE_URL` sengaja tidak dibuat (YAGNI); tambah bila pindah penyedia. `userAgentPackageName` diselaraskan saat T3.1.
+- Tes: `widget_test.dart` memastikan atribusi tampil.
+- `docs/setup-layanan-eksternal.md` [NEW]: checklist & panduan CARTO, Firebase, Supabase, Brevo, cron-job.org, keystore, T3.1.
 
 #### T4.3 Audit Klaim & Disclaimer Sumber Data
 - **Target file:** `app/lib/features/alerts/presentation/screens/peringatan_screen.dart`, `app/lib/features/dashboard/presentation/screens/home_screen.dart`, `app/lib/features/map/presentation/screens/peta_screen.dart`, `app/lib/features/evacuation/presentation/screens/evacuation_guide_screen.dart`.
@@ -343,7 +356,8 @@ DEBUG=False SECRET_KEY="ganti-dengan-kunci-uji-minimal-50-karakter-acak-12345678
 # Untuk kandidat rilis pameran (setelah T3.1–T3.3 selesai):
 /home/yotsubyte/flutter/bin/flutter build apk --release \
   --dart-define=API_BASE_URL=https://pbp-sigap.vercel.app \
-  --dart-define=ENABLE_DEMO_CONTROLS=true
+  --dart-define=ENABLE_DEMO_CONTROLS=true \
+  --dart-define=MAP_TILE_KEY=KEY_CARTO_ANDA
 ```
 
 ---

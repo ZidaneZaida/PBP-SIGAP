@@ -2,6 +2,7 @@ import 'package:sigap/widgets/location_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:sigap/core/network/api_config.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
@@ -508,6 +509,10 @@ class _PetaScreenState extends State<PetaScreen>
         // Floating Map Action Buttons (Lokasi Saya, Zoom, Pusatkan)
         _buildFloatingMapControls(),
 
+        // Atribusi wajib penyedia tile. Diletakkan sejajar tombol kontrol
+        // (bukan pojok bawah) karena kartu navigasi bawah menutupi area itu.
+        _buildMapAttribution(),
+
         // 3. KARTU NAVIGASI DARURAT (Draggable Bottom Sheet di Bawah Peta)
         _buildEmergencyBottomSheet(),
       ],
@@ -644,6 +649,28 @@ class _PetaScreenState extends State<PetaScreen>
     );
   }
 
+  /// Label atribusi penyedia tile, wajib terlihat menurut ketentuan OSM/CARTO.
+  Widget _buildMapAttribution() {
+    return Positioned(
+      left: 12,
+      bottom: 230,
+      child: Semantics(
+        label: 'Sumber peta: ${ApiConfig.mapAttribution}',
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.85),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            ApiConfig.mapAttribution,
+            style: const TextStyle(fontSize: 10, color: Color(0xFF1F2937)),
+          ),
+        ),
+      ),
+    );
+  }
+
   // ==========================================
   // 1. WIDGET PETA INTERAKTIF SUNGGUHAN (FlutterMap)
   // ==========================================
@@ -666,10 +693,10 @@ class _PetaScreenState extends State<PetaScreen>
         ),
       ),
       children: [
-        // Tile Layer Peta Dunia (OpenStreetMap Tile Server)
+        // Tile peta dasar: CARTO bila MAP_TILE_KEY diisi, OSM publik bila tidak.
         TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          userAgentPackageName: 'id.sigap.padang.siaga',
+          urlTemplate: ApiConfig.mapTileUrl,
+          userAgentPackageName: ApiConfig.mapUserAgentPackage,
           maxZoom: 19,
           minZoom: 11,
         ),

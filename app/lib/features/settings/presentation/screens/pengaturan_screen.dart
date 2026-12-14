@@ -7,6 +7,7 @@ import 'package:sigap/features/auth/presentation/screens/login_screen.dart';
 import 'package:sigap/features/profile/presentation/screens/profile_screen.dart';
 import 'package:sigap/features/settings/presentation/widgets/account_security_sheets.dart';
 import 'package:sigap/widgets/checklist_tas_siaga.dart';
+import 'package:sigap/widgets/legal_links.dart';
 
 class PengaturanScreen extends StatefulWidget {
   final VoidCallback? onNavigateToDashboard;
@@ -158,6 +159,20 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
           onTap: () => showDeleteAccountSheet(
             context,
             authService: widget.authService,
+          ),
+        ),
+        const Divider(height: 24),
+        ListTile(
+          title: const Text('Kebijakan Privasi & Syarat Ketentuan'),
+          trailing: const Icon(Icons.open_in_new_rounded),
+          onTap: () => openLegalPage(context, ApiConfig.privacyUrl),
+        ),
+        // ponytail: versi ditulis manual; pakai package_info_plus bila rilis rutin.
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
+          child: Text(
+            'SIGAP 1.0.0 · Data gempa: BMKG (data.bmkg.go.id). '
+            'Bukan sistem peringatan dini resmi; ikuti arahan BMKG dan BPBD.',
           ),
         ),
       ],

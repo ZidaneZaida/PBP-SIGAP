@@ -6,6 +6,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/services/push_notification_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/validation/validators.dart';
+import '../../../../widgets/legal_links.dart';
 import '../../../dashboard/presentation/screens/dashboard_screen.dart';
 import '../../data/auth_service.dart';
 import 'login_screen.dart';
@@ -462,8 +463,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                       ],
                     ),
+                    const Padding(
+                      padding: EdgeInsets.only(left: 26),
+                      child: LegalLinks(),
+                    ),
 
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 14),
 
                     // ==========================================
                     // 4. TOMBOL AKSI

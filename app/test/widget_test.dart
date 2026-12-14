@@ -146,6 +146,8 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('Baca Syarat & Ketentuan'), findsOneWidget);
+      expect(find.text('Baca Kebijakan Privasi'), findsOneWidget);
 
       // Tombol Aksi
       expect(find.text('BUAT AKUN'), findsOneWidget);
@@ -334,6 +336,9 @@ void main() {
       expect(find.text('5 mnt jalan kaki'), findsOneWidget);
       expect(find.text('Tampilkan Garis Bantu Arah'), findsOneWidget);
 
+      // Atribusi penyedia tile wajib terlihat (OSM bila MAP_TILE_KEY kosong).
+      expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
+
       // 4. Uji Tap Filter Chip [🌊 Zona Tsunami]
       await tester.ensureVisible(find.text('🌊 Zona Tsunami'));
       await tester.tap(find.text('🌊 Zona Tsunami'));
@@ -359,6 +364,11 @@ void main() {
       expect(find.text('Ubah kata sandi'), findsOneWidget);
       expect(find.text('Keluar akun'), findsOneWidget);
       expect(find.text('Hapus akun'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Kebijakan Privasi & Syarat Ketentuan'),
+        200,
+      );
+      expect(find.text('Kebijakan Privasi & Syarat Ketentuan'), findsOneWidget);
 
       // Tanpa backend, preferensi menampilkan tombol coba lagi yang jujur
       expect(find.text('Preferensi gagal dimuat · Coba lagi'), findsOneWidget);

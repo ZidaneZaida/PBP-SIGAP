@@ -10,6 +10,36 @@ class ApiConfig {
     defaultValue: 'https://pbp-sigap.vercel.app',
   );
 
+  /// API key CARTO Basemaps, diisi saat build:
+  /// `--dart-define=MAP_TILE_KEY=...`. Tidak disimpan di repo.
+  static const String mapTileKey = String.fromEnvironment('MAP_TILE_KEY');
+
+  /// True bila peta memakai tile CARTO (key tersedia).
+  static bool get usesCartoTiles => mapTileKey.isNotEmpty;
+
+  /// Template URL tile peta untuk `TileLayer`.
+  ///
+  /// Dengan key: CARTO Voyager (layak untuk pameran/produksi). Tanpa key:
+  /// server OSM publik agar build dev dan `flutter test` tetap jalan.
+  // ponytail: OSM publik hanya untuk dev/uji kecil (Tile Usage Policy OSM);
+  // build pameran wajib memakai MAP_TILE_KEY.
+  static String get mapTileUrl => usesCartoTiles
+      ? 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=$mapTileKey'
+      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+  /// Teks atribusi wajib sesuai sumber tile yang aktif.
+  static String get mapAttribution => usesCartoTiles
+      ? '© OpenStreetMap contributors, © CARTO'
+      : '© OpenStreetMap contributors';
+
+  /// Identitas aplikasi yang dikirim ke server tile (header User-Agent).
+  static const String mapUserAgentPackage = 'id.sigap.padang.siaga';
+
+  // Halaman legal publik (dibuka di browser)
+  static const String privacyUrl = '$baseUrl/privacy/';
+  static const String termsUrl = '$baseUrl/terms/';
+  static const String accountDeletionUrl = '$baseUrl/account-deletion/';
+
   // Auth endpoints
   static const String register = '/api/auth/register/';
   static const String login = '/api/auth/login/';

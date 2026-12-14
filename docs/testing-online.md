@@ -269,7 +269,8 @@ storeFile=/path/absolut/ke/../sigap-upload.jks
 # APK rilis untuk dipasang langsung (pameran)
 flutter build apk --release --obfuscate --split-debug-info=build/symbols \
   --dart-define=API_BASE_URL=https://pbp-sigap.vercel.app \
-  --dart-define=ENABLE_DEMO_CONTROLS=true
+  --dart-define=ENABLE_DEMO_CONTROLS=true \
+  --dart-define=MAP_TILE_KEY=KEY_CARTO_ANDA
 
 # AAB untuk Play Store (nama final wajib diganti dulu)
 flutter build appbundle --release --obfuscate --split-debug-info=build/symbols
@@ -283,3 +284,6 @@ Simpan folder `build/symbols` — dibutuhkan untuk membaca stack trace hasil obf
   Play Core (deferred components tidak dipakai).
 - Sebelum publikasi store: ganti Application ID (`com.example.sigap` ditolak Play Store),
   buat ulang `google-services.json` untuk ID final, lalu build AAB ulang.
+- `MAP_TILE_KEY` = API key CARTO Basemaps. Tanpa flag ini peta memakai OSM publik
+  (hanya untuk dev). Cara mendapat key dan semua kredensial lain yang belum diisi:
+  `docs/setup-layanan-eksternal.md`.

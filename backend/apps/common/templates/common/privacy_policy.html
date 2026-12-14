@@ -1,0 +1,36 @@
+{% extends "common/legal_base.html" %}
+{% block title %}Kebijakan Privasi{% endblock %}
+{% block heading %}Kebijakan Privasi{% endblock %}
+{% block content %}
+<p>SIGAP adalah aplikasi informasi kesiapsiagaan bencana untuk warga Kota Padang. Halaman ini menjelaskan data apa yang kami kumpulkan, untuk apa, dan bagaimana Anda dapat menghapusnya.</p>
+
+<h2>Data yang dikumpulkan</h2>
+<table>
+  <tr><th>Data</th><th>Kapan</th><th>Untuk apa</th></tr>
+  <tr><td>Nama, email, kata sandi (disimpan dalam bentuk hash)</td><td>Saat mendaftar</td><td>Akun dan login</td></tr>
+  <tr><td>Nomor telepon, catatan alamat, foto profil</td><td>Bila Anda mengisinya</td><td>Profil dan kontak darurat keluarga</td></tr>
+  <tr><td>Lokasi saat melapor kerusakan, beserta foto bangunan</td><td>Saat Anda mengirim laporan SIGAP-Vision</td><td>Peta sebaran kerusakan dan verifikasi petugas</td></tr>
+  <tr><td>Status keselamatan, pesan, lokasi (opsional), level baterai</td><td>Saat Anda mengirim status ke grup keluarga</td><td>Ditampilkan ke anggota grup keluarga Anda</td></tr>
+  <tr><td>Token notifikasi perangkat (FCM)</td><td>Setelah login</td><td>Mengirim peringatan gempa</td></tr>
+  <tr><td>Preferensi notifikasi dan metode lokasi</td><td>Saat Anda mengubah pengaturan</td><td>Menyesuaikan aplikasi</td></tr>
+</table>
+<p>Lokasi hanya diambil saat Anda menggunakan fitur yang membutuhkannya dan memberi izin. SIGAP tidak melacak lokasi di latar belakang.</p>
+<p><strong>Suar SOS Darurat</strong> (Bluetooth, sirene, senter) bekerja sepenuhnya di perangkat dan tidak mengirim data ke server kami.</p>
+
+<h2>Pihak ketiga yang memproses data</h2>
+<ul>
+  <li>Vercel (server aplikasi) dan Neon (database).</li>
+  <li>Supabase (penyimpanan foto profil dan foto laporan).</li>
+  <li>Firebase Cloud Messaging oleh Google (pengiriman notifikasi).</li>
+  <li>Brevo (pengiriman email atur ulang kata sandi).</li>
+  <li>CARTO / OpenStreetMap (gambar peta; server peta menerima alamat IP perangkat Anda saat peta dimuat).</li>
+  <li>BMKG (sumber data gempa; tidak menerima data pribadi Anda).</li>
+</ul>
+<p>Kami tidak menjual data pribadi dan tidak memakainya untuk iklan.</p>
+
+<h2>Penghapusan data</h2>
+<p>Anda dapat menghapus akun kapan saja. Rincian data yang dihapus dan yang tetap disimpan ada di halaman <a href="/account-deletion/">Hapus Akun</a>.</p>
+
+<h2>Keamanan</h2>
+<p>Semua koneksi memakai HTTPS. Kata sandi disimpan dalam bentuk hash dan tidak dapat dibaca oleh kami.</p>
+{% endblock %}
