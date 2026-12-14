@@ -12,5 +12,7 @@ class AlertsScreen extends PeringatanScreen {
     super.onTabSelected,
     super.initialEmergencyState = false,
     super.embedded = false,
+    super.alertRepository,
+    super.showDemoControls,
   });
 }

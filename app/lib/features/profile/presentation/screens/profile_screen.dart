@@ -1,22 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:sigap/core/network/api_client.dart';
+import 'package:sigap/core/network/api_config.dart';
 import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/core/widgets/sigap_logo.dart';
 import 'package:sigap/features/alerts/presentation/screens/alerts_screen.dart';
+import 'package:sigap/features/auth/data/auth_service.dart';
 import 'package:sigap/features/family/presentation/screens/family_assistance_screen.dart';
 import 'package:sigap/features/map/presentation/screens/risk_map_screen.dart';
 import 'package:sigap/features/settings/presentation/screens/settings_screen.dart';
 
-/// Screen Profil SIGAP Kota Padang
-/// Mengimplementasikan secara presisi desain:
-/// "SIGAP mobile — Profil — iPhone 17 Pro.svg"
+/// Screen Profil SIGAP Kota Padang.
 class ProfileScreen extends StatefulWidget {
   final VoidCallback? onNavigateToDashboard;
   final VoidCallback? onNavigateToAlerts;
   final VoidCallback? onNavigateToMap;
   final VoidCallback? onNavigateToFamily;
   final VoidCallback? onNavigateToSettings;
+  final AuthService? authService;
+  final ImagePicker? imagePicker;
 
   const ProfileScreen({
     super.key,
@@ -25,6 +29,8 @@ class ProfileScreen extends StatefulWidget {
     this.onNavigateToMap,
     this.onNavigateToFamily,
     this.onNavigateToSettings,
+    this.authService,
+    this.imagePicker,
   });
 
   @override
@@ -38,7 +44,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late final TextEditingController _emailController;
   late final TextEditingController _addressController;
 
-  final String _sigapId = '02941';
+  String _sigapId = '';
+  String _photoUrl = '';
+  String? _error;
+  bool _busy = true;
+  bool _uploadingPhoto = false;
+  late final AuthService _authService = widget.authService ?? AuthService();
+  late final ImagePicker _picker = widget.imagePicker ?? ImagePicker();
 
   @override
   void initState() {
@@ -52,12 +64,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
 
-    _nameController = TextEditingController(text: 'Aulia Rahman');
-    _phoneController = TextEditingController(text: '+62 812 •••• 2841');
-    _emailController = TextEditingController(text: 'aulia.r@email.id');
-    _addressController = TextEditingController(
-      text: 'Jl. Veteran No. 18, Padang Barat, Kota Padang',
-    );
+    _nameController = TextEditingController();
+    _phoneController = TextEditingController();
+    _emailController = TextEditingController();
+    _addressController = TextEditingController();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = await ApiClient().get(ApiConfig.me);
+      if (!mounted) return;
+      _sigapId = d['id'] as String;
+      _nameController.text = d['full_name'] as String;
+      _emailController.text = d['email'] as String;
+      _phoneController.text = d['profile']?['phone'] ?? '';
+      _addressController.text = d['profile']?['address_note'] ?? '';
+      _photoUrl = d['profile']?['photo_url']?.toString() ?? '';
+      setState(() {
+        _busy = false;
+        _error = null;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Profil gagal dimuat');
+    }
   }
 
   @override
@@ -72,18 +102,87 @@ class _ProfileScreenState extends State<ProfileScreen> {
   // Hitung inisial nama
   String get _initials {
     final words = _nameController.text.trim().split(' ');
-    if (words.isEmpty || words.first.isEmpty) return 'AR';
+    if (words.isEmpty || words.first.isEmpty) return '—';
     if (words.length == 1) return words.first.substring(0, 1).toUpperCase();
     return (words[0][0] + words[1][0]).toUpperCase();
   }
 
-  IconData? _avatarBadgeIcon;
-  Color _avatarBgColor = AppColors.mintAccent;
-  Color _avatarTextColor = AppColors.primaryDark;
+  /// Menentukan tipe MIME gambar yang diizinkan server dari nama berkas.
+  String? _resolveImageMime(String filename) {
+    final lower = filename.toLowerCase();
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+      return 'image/jpeg';
+    }
+    if (lower.endsWith('.png')) {
+      return 'image/png';
+    }
+    return null;
+  }
 
-  // ==========================================
-  // ACTION HANDLERS
-  // ==========================================
+  /// Memilih foto dari [source], memvalidasi format/ukuran, lalu mengunggahnya ke backend.
+  Future<void> _pickAndUploadPhoto(ImageSource source) async {
+    if (_uploadingPhoto) return;
+    const maxBytes = 5 * 1024 * 1024;
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
+      if (picked == null || !mounted) return;
+
+      final filename = picked.name.isNotEmpty ? picked.name : 'avatar.jpg';
+      final mimeType = _resolveImageMime(filename);
+      if (mimeType == null) {
+        _showSnack('Format foto harus JPEG atau PNG.', isError: true);
+        return;
+      }
+
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      if (bytes.length > maxBytes) {
+        _showSnack('Ukuran foto melebihi batas 5 MB.', isError: true);
+        return;
+      }
+
+      setState(() => _uploadingPhoto = true);
+      final uploadedUrl = await _authService.uploadProfilePhoto(
+        bytes: bytes,
+        filename: filename,
+        mimeType: mimeType,
+      );
+      if (!mounted) return;
+      setState(() => _photoUrl = uploadedUrl);
+      _showSnack('Foto profil berhasil diperbarui.');
+    } on ApiException catch (e) {
+      if (mounted) {
+        _showSnack(e.firstErrorMessage, isError: true);
+      }
+    } catch (_) {
+      if (mounted) {
+        _showSnack('Gagal mengunggah foto profil. Coba lagi.', isError: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _uploadingPhoto = false);
+      }
+    }
+  }
+
+  /// Menampilkan pesan status singkat di bagian bawah layar.
+  void _showSnack(String message, {bool isError = false}) {
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor:
+              isError ? Colors.red.shade700 : AppColors.primaryDark,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
 
   void _showPhotoOptionsModal() {
     showModalBottomSheet(
@@ -109,45 +208,47 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 16),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.camera_alt_outlined, color: AppColors.primaryDark),
-              title: Text('Ambil Foto Kamera', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600)),
-              subtitle: Text('Gunakan kamera ponsel untuk swafoto profil', style: GoogleFonts.plusJakartaSans(fontSize: 12, color: AppColors.textSlate)),
+              leading: const Icon(
+                Icons.camera_alt_outlined,
+                color: AppColors.primaryDark,
+              ),
+              title: Text(
+                'Ambil Foto Kamera',
+                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                'Gunakan kamera ponsel untuk swafoto profil (maks. 5 MB)',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12,
+                  color: AppColors.textSlate,
+                ),
+              ),
               onTap: () {
                 Navigator.pop(ctx);
-                setState(() {
-                  _avatarBgColor = AppColors.primaryDark;
-                  _avatarTextColor = Colors.white;
-                  _avatarBadgeIcon = Icons.camera_alt_rounded;
-                });
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Foto profil berhasil diperbarui via kamera! 📸'),
-                    backgroundColor: AppColors.primaryDark,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
+                _pickAndUploadPhoto(ImageSource.camera);
               },
             ),
             const Divider(color: AppColors.borderLight),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.photo_library_outlined, color: AppColors.primaryDark),
-              title: Text('Pilih dari Galeri', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600)),
-              subtitle: Text('Pilih foto dari penyimpanan galeri perangkat', style: GoogleFonts.plusJakartaSans(fontSize: 12, color: AppColors.textSlate)),
+              leading: const Icon(
+                Icons.photo_library_outlined,
+                color: AppColors.primaryDark,
+              ),
+              title: Text(
+                'Pilih dari Galeri',
+                style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                'Pilih foto JPEG/PNG dari penyimpanan perangkat',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 12,
+                  color: AppColors.textSlate,
+                ),
+              ),
               onTap: () {
                 Navigator.pop(ctx);
-                setState(() {
-                  _avatarBgColor = const Color(0xFF0284C7);
-                  _avatarTextColor = Colors.white;
-                  _avatarBadgeIcon = Icons.check_circle_rounded;
-                });
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Foto profil berhasil dipilih dari galeri! 🖼️'),
-                    backgroundColor: AppColors.safeGreen,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
+                _pickAndUploadPhoto(ImageSource.gallery);
               },
             ),
           ],
@@ -156,27 +257,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  void _saveProfile() {
-    setState(() {});
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
-            const SizedBox(width: 10),
-            Text(
-              'Profil berhasil disimpan!',
-              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w600, color: Colors.white),
-            ),
-          ],
-        ),
-        backgroundColor: AppColors.primaryDark,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
+  Future<void> _saveProfile() async {
+    setState(() => _busy = true);
+    try {
+      await ApiClient().patch(
+        ApiConfig.me,
+        body: {
+          'full_name': _nameController.text.trim(),
+          'profile': {
+            'phone': _phoneController.text.trim(),
+            'address_note': _addressController.text.trim(),
+          },
+        },
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Profil berhasil disimpan.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Perubahan belum terkonfirmasi.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
-
   // ==========================================
   // BUILD METHOD
   // ==========================================
@@ -185,54 +293,66 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.backgroundCream,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. Header (SIGAP Brand + PDG Time + Settings Gear + Active Profile Icon)
-              _buildHeader(),
-              const SizedBox(height: 24),
+      body: _error != null
+          ? Center(
+              child: TextButton(
+                onPressed: _load,
+                child: Text('$_error · Coba lagi'),
+              ),
+            )
+          : _busy
+          ? const Center(child: CircularProgressIndicator())
+          : SafeArea(
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 1. Header (SIGAP Brand + PDG Time + Settings Gear + Active Profile Icon)
+                    _buildHeader(),
+                    const SizedBox(height: 24),
 
-              // 2. Title & Subtitle
-              Text(
-                'Profil',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 27,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primaryDark,
-                  letterSpacing: -0.5,
+                    // 2. Title & Subtitle
+                    Text(
+                      'Profil',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 27,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primaryDark,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Kelola data pribadi dan preferensi kesiapsiagaan Anda.',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w400,
+                        color: const Color(0xFF5C6B61),
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+
+                    // 3. Card 1: Avatar & Basic Identity
+                    _buildIdentityCard(),
+                    const SizedBox(height: 16),
+
+                    // 4. Card 2: Form Data Pribadi
+                    _buildPersonalDataCard(),
+                    const SizedBox(height: 24),
+
+                    // 5. Tombol Utama: SIMPAN PERUBAHAN
+                    _buildSaveButton(),
+                    const SizedBox(height: 30),
+                  ],
                 ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                'Kelola data pribadi dan preferensi kesiapsiagaan Anda.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w400,
-                  color: const Color(0xFF5C6B61),
-                  height: 1.35,
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // 3. Card 1: Avatar & Basic Identity
-              _buildIdentityCard(),
-              const SizedBox(height: 16),
-
-              // 4. Card 2: Form Data Pribadi
-              _buildPersonalDataCard(),
-              const SizedBox(height: 24),
-
-              // 5. Tombol Utama: SIMPAN PERUBAHAN
-              _buildSaveButton(),
-              const SizedBox(height: 30),
-            ],
-          ),
-        ),
-      ),
+            ),
       bottomNavigationBar: _buildBottomNavigationBar(),
     );
   }
@@ -257,7 +377,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'PDG · 09:41',
+              'Profil akun',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
@@ -265,25 +385,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ),
             const SizedBox(width: 14),
-            GestureDetector(
-              onTap: () {
+            IconButton(
+              tooltip: 'Pengaturan',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              onPressed: () {
                 if (widget.onNavigateToSettings != null) {
                   widget.onNavigateToSettings!();
                 } else {
                   Navigator.of(context).push(
                     PageRouteBuilder(
                       pageBuilder: (context, a1, a2) => SettingsScreen(
-                        onNavigateToDashboard: () => Navigator.of(context).pop(),
+                        onNavigateToDashboard: () =>
+                            Navigator.of(context).pop(),
                         onNavigateToAlerts: () => Navigator.of(context).pop(),
                         onNavigateToMap: () => Navigator.of(context).pop(),
                         onNavigateToFamily: () => Navigator.of(context).pop(),
                       ),
-                      transitionsBuilder: (context, a1, a2, child) => FadeTransition(opacity: a1, child: child),
+                      transitionsBuilder: (context, a1, a2, child) =>
+                          FadeTransition(opacity: a1, child: child),
                     ),
                   );
                 }
               },
-              child: const Icon(
+              icon: const Icon(
                 Icons.settings_outlined,
                 size: 20,
                 color: AppColors.primaryDark,
@@ -323,7 +448,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           Row(
             children: [
-              // Initials Avatar Circle
+              // Avatar Foto atau Inisial
               Stack(
                 children: [
                   Container(
@@ -331,34 +456,60 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     height: 60,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: _avatarBgColor,
-                      border: Border.all(color: AppColors.primaryDark, width: 1.2),
-                    ),
-                    child: Center(
-                      child: Text(
-                        _initials,
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: _avatarTextColor,
-                        ),
+                      color: AppColors.mintAccent,
+                      border: Border.all(
+                        color: AppColors.primaryDark,
+                        width: 1.2,
                       ),
                     ),
+                    child: ClipOval(
+                      child: _photoUrl.isNotEmpty
+                          ? Image.network(
+                              _photoUrl,
+                              width: 60,
+                              height: 60,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Center(
+                                child: Text(
+                                  _initials,
+                                  style: GoogleFonts.plusJakartaSans(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primaryDark,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : Center(
+                              child: Text(
+                                _initials,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.primaryDark,
+                                ),
+                              ),
+                            ),
+                    ),
                   ),
-                  if (_avatarBadgeIcon != null)
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
+                  if (_uploadingPhoto)
+                    Positioned.fill(
                       child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: const BoxDecoration(
-                          color: AppColors.safeGreen,
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.45),
                           shape: BoxShape.circle,
                         ),
-                        child: Icon(
-                          _avatarBadgeIcon,
-                          size: 13,
-                          color: Colors.white,
+                        child: const Center(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              valueColor: AlwaysStoppedAnimation<Color>(
+                                Colors.white,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -379,7 +530,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Akun terverifikasi · ID SIGAP $_sigapId',
+                      'ID SIGAP $_sigapId',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 12.5,
                         color: AppColors.textSlate,
@@ -398,12 +549,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
             height: 42,
             child: OutlinedButton(
               style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: AppColors.borderLight, width: 1.2),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                side: const BorderSide(
+                  color: AppColors.borderLight,
+                  width: 1.2,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
-              onPressed: _showPhotoOptionsModal,
+              onPressed: _uploadingPhoto ? null : _showPhotoOptionsModal,
               child: Text(
-                'GANTI FOTO',
+                _uploadingPhoto ? 'MENGUNGGAH...' : 'GANTI FOTO',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w800,
@@ -492,6 +648,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           child: TextField(
             controller: controller,
+            readOnly: controller == _emailController,
             maxLines: maxLines,
             keyboardType: keyboardType,
             onChanged: onChanged,
@@ -501,7 +658,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               color: AppColors.textDark,
             ),
             decoration: const InputDecoration(
-              contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 12,
+              ),
               border: InputBorder.none,
             ),
           ),
@@ -543,7 +703,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         border: Border(
-          top: BorderSide(color: AppColors.borderLight.withValues(alpha: 0.7), width: 1.0),
+          top: BorderSide(
+            color: AppColors.borderLight.withValues(alpha: 0.7),
+            width: 1.0,
+          ),
         ),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -578,7 +741,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           Navigator.of(context).pop();
                         },
                       ),
-                      transitionsBuilder: (context, a1, a2, child) => FadeTransition(opacity: a1, child: child),
+                      transitionsBuilder: (context, a1, a2, child) =>
+                          FadeTransition(opacity: a1, child: child),
                     ),
                   );
                 }
@@ -599,7 +763,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           Navigator.of(context).pop();
                         },
                       ),
-                      transitionsBuilder: (context, a1, a2, child) => FadeTransition(opacity: a1, child: child),
+                      transitionsBuilder: (context, a1, a2, child) =>
+                          FadeTransition(opacity: a1, child: child),
                     ),
                   );
                 }
@@ -620,7 +785,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           Navigator.of(context).pop();
                         },
                       ),
-                      transitionsBuilder: (context, a1, a2, child) => FadeTransition(opacity: a1, child: child),
+                      transitionsBuilder: (context, a1, a2, child) =>
+                          FadeTransition(opacity: a1, child: child),
                     ),
                   );
                 }
@@ -651,11 +817,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 20,
-                color: AppColors.textSlate,
-              ),
+              Icon(icon, size: 20, color: AppColors.textSlate),
               const SizedBox(height: 3),
               Text(
                 label,

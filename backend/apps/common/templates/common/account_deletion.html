@@ -1,0 +1,32 @@
+{% extends "common/legal_base.html" %}
+{% block title %}Hapus Akun{% endblock %}
+{% block heading %}Hapus Akun SIGAP{% endblock %}
+{% block content %}
+<h2>Lewat aplikasi</h2>
+<ol>
+  <li>Buka aplikasi SIGAP dan login.</li>
+  <li>Masuk ke <strong>Pengaturan</strong> lalu pilih <strong>Hapus akun</strong>.</li>
+  <li>Masukkan kata sandi untuk konfirmasi.</li>
+</ol>
+<p>Akun langsung dinonaktifkan dan semua sesi di perangkat lain dikeluarkan.</p>
+
+<h2>Tanpa aplikasi</h2>
+<p>Bila aplikasi sudah tidak terpasang, kirim email ke <a href="mailto:{{ contact_email }}">{{ contact_email }}</a> dari alamat email akun Anda dengan judul "Hapus Akun SIGAP". Permintaan diproses paling lambat 30 hari.</p>
+
+<h2>Data yang dihapus</h2>
+<ul>
+  <li>Nama dan email (diganti data anonim), kata sandi.</li>
+  <li>Nomor telepon, catatan alamat, dan tautan foto profil.</li>
+  <li>Token notifikasi perangkat.</li>
+  <li>Keanggotaan grup keluarga, undangan yang tertunda, dan nama panggilan anggota.</li>
+</ul>
+
+<h2>Data yang tetap disimpan</h2>
+<p>Data berikut tetap tersimpan, tetapi tidak lagi terhubung ke nama atau email Anda:</p>
+<ul>
+  <li>Laporan kerusakan (lokasi dan foto), karena dipakai untuk peta kerusakan dan pendataan bencana.</li>
+  <li>Riwayat status keselamatan yang pernah dikirim ke grup keluarga.</li>
+  <li>File foto profil di penyimpanan; tautannya dihapus dari akun.</li>
+</ul>
+<p>Untuk menghapus data di atas juga, kirim permintaan lewat email ke alamat di bawah.</p>
+{% endblock %}

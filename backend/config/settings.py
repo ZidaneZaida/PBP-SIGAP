@@ -4,6 +4,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+import dj_database_url
 import environ
 from django.core.exceptions import ImproperlyConfigured
 
@@ -14,6 +15,33 @@ environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env("SECRET_KEY", default="dev-insecure-key")
 DEBUG = env.bool("DEBUG", default=False)
+
+# --------------------------------------------------------------------------
+# Guard SECRET_KEY produksi — gagal cepat lebih baik daripada jalan dengan
+# kunci yang bisa ditebak (memungkinkan pemalsuan token sesi/JWT).
+# --------------------------------------------------------------------------
+if not DEBUG and "test" not in sys.argv:
+    # Perlakukan perintah yang hanya membangun artefak statis seperti "test":
+    # koleksi static tidak memakai SECRET_KEY untuk menandatangani apa pun.
+    _artifact_only_command = any(
+        cmd in sys.argv for cmd in ("collectstatic", "findstatic")
+    )
+    if (
+        not SECRET_KEY
+        or SECRET_KEY == "dev-insecure-key"
+        or (
+            len(SECRET_KEY) < 50
+            and not _artifact_only_command
+            and not env.bool("ALLOW_SHORT_SECRET_KEY", default=False)
+        )
+    ):
+        raise ImproperlyConfigured(
+            "SECRET_KEY wajib diisi dengan string acak minimal 50 karakter "
+            "saat DEBUG=False. Untuk build artefak statis (collectstatic saat "
+            "CI) set ALLOW_SHORT_SECRET_KEY=True. Contoh generate: "
+            "python -c \"import secrets; print(secrets.token_urlsafe(64))\""
+        )
+
 ALLOWED_HOSTS = env.list(
     "ALLOWED_HOSTS",
     default=["localhost", "127.0.0.1", ".onrender.com", ".vercel.app"],
@@ -85,14 +113,37 @@ WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
 
 # --------------------------------------------------------------------------
-# Database — Supavisor session pooler (IPv4-compatible)
+# Database
+#
+# `DATABASE_URL` (Postgres/Neon) dipakai bila tersedia; tanpa itu development
+# memakai SQLite lokal. Vercel/Render tidak punya filesystem persisten, jadi
+# deployment WAJIB menyetel DATABASE_URL — kalau tidak, data hilang tiap deploy.
 # --------------------------------------------------------------------------
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "db.sqlite3",
+DATABASE_URL = env("DATABASE_URL", default="")
+
+if DATABASE_URL:
+    DATABASES = {
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=env.int("CONN_MAX_AGE", default=0),
+            conn_health_checks=env.bool("CONN_HEALTH_CHECKS", default=True),
+        )
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
+    # Vercel/Render menjalankan kode dari filesystem read-only. Tanpa
+    # DATABASE_URL, SQLite akan gagal saat menulis dan gejalanya cuma 500 tanpa
+    # penjelasan. Gagalkan lebih awal dengan pesan yang bisa ditindaklanjuti.
+    if env.bool("REQUIRE_DATABASE_URL", default=False):
+        raise ImproperlyConfigured(
+            "DATABASE_URL wajib diisi di environment deployment ini. "
+            "SQLite tidak dapat dipakai pada filesystem read-only (Vercel/Render)."
+        )
 
 if DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
     _db_name = DATABASES["default"].get("NAME")
@@ -104,6 +155,14 @@ if TEST_DB_NAME:
     DATABASES["default"]["TEST"] = {"NAME": TEST_DB_NAME}
 
 if "test" in sys.argv:
+    # Pengaman: test TIDAK PERNAH menyentuh database remote kecuali diminta
+    # eksplisit lewat TEST_DB_NAME. `manage.py test` dengan DATABASE_URL produksi
+    # akan memakai SQLite sementara, sehingga data di Neon/Supabase tetap utuh.
+    if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql" and not TEST_DB_NAME:
+        DATABASES["default"] = {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": ":memory:",
+        }
     _host = str(DATABASES["default"].get("HOST") or "")
     if _host not in {"", "localhost", "127.0.0.1"} and not env.bool(
         "ALLOW_REMOTE_TESTS", default=False
@@ -166,6 +225,9 @@ REST_FRAMEWORK = {
         "login": "5/10min",
         "register": "20/hour",
         "password_reset": "5/hour",
+        "password_reset_confirm": "10/hour",
+        "password_change": "5/hour",
+        "account_delete": "5/hour",
         # Laporan kerusakan dikirim saat koneksi pulih; batas longgar tapi
         # tetap mencegah satu klien membanjiri antrean verifikasi BPBD.
         "damage_report": "30/hour",
@@ -236,7 +298,13 @@ if not DEBUG and "test" not in sys.argv:
     SECURE_SSL_REDIRECT = env.bool("SECURE_SSL_REDIRECT", default=True)
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_HSTS_SECONDS = 0  # 0 di free tier agar rollback mudah
+    # Default aman untuk produksi; set SECURE_HSTS_SECONDS=0 lewat env bila
+    # perlu rollback cepat (mis. sertifikat salah konfigurasi).
+    SECURE_HSTS_SECONDS = env.int("SECURE_HSTS_SECONDS", default=31536000)
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = env.bool(
+        "SECURE_HSTS_INCLUDE_SUBDOMAINS", default=True
+    )
+    SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=True)
 
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
 
@@ -266,7 +334,17 @@ SUPABASE_BUCKET_AVATARS = env("SUPABASE_BUCKET_AVATARS", default="avatars")
 SUPABASE_BUCKET_DAMAGE = env("SUPABASE_BUCKET_DAMAGE", default="damage-reports")
 
 INTERNAL_SYNC_TOKEN = env("INTERNAL_SYNC_TOKEN", default="")
+
+# Kontak di /privacy/, /terms/, /account-deletion/.
+# ponytail: default placeholder; wajib diisi env sebelum URL dipakai di Play Console.
+LEGAL_CONTACT_NAME = env("LEGAL_CONTACT_NAME", default="Tim SIGAP")
+LEGAL_CONTACT_EMAIL = env("LEGAL_CONTACT_EMAIL", default="") or "[EMAIL KONTAK]"
+LEGAL_EFFECTIVE_DATE = env("LEGAL_EFFECTIVE_DATE", default="7 Desember 2026")
 FRONTEND_BASE_URL = env("FRONTEND_BASE_URL", default="http://localhost:3000")
+PUBLIC_BASE_URL = env(
+    "PUBLIC_BASE_URL",
+    default=env("FRONTEND_BASE_URL", default="http://localhost:8000"),
+)
 
 BMKG_GEMPA_URL = env(
     "BMKG_GEMPA_URL",

@@ -9,5 +9,6 @@ class DashboardScreen extends HomeScreen {
     super.userName = 'Warga Padang',
     super.initialEmergencyState = false,
     super.initialTsunamiWarning = true,
+    super.initialTab = 0,
   });
 }

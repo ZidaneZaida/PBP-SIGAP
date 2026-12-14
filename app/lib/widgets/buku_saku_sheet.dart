@@ -15,7 +15,7 @@ class _BukuSakuSheetState extends State<BukuSakuSheet> {
       'Panduan Gempa. Tetap tenang, lindungi kepala Anda, berlindung di bawah meja yang kokoh, jauhi jendela kaca, dan segera menuju tanah lapang setelah guncangan berhenti.';
 
   static const String _panduanTsunamiText =
-      'Panduan Tsunami. Ingat aturan 20-20-20. Jika gempa terasa lebih dari 20 detik, Anda memiliki waktu 20 menit untuk segera evakuasi ke tempat tinggi minimal 20 meter di atas permukaan laut.';
+      'Panduan Tsunami. Jika gempa terasa kuat atau lama, jangan menunggu pengumuman resmi: segera menuju tempat tinggi atau bangunan bertingkat yang aman. Ikuti arahan resmi BMKG/BPBD. Aplikasi ini tidak menjamin waktu evakuasi tertentu.';
 
   @override
   void initState() {

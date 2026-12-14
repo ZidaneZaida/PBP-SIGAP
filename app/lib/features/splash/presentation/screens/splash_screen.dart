@@ -7,6 +7,8 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/services/bmkg_service.dart';
+import '../../../../core/services/push_notification_service.dart';
+import '../../../alerts/data/alert_repository.dart';
 import '../../../auth/presentation/screens/register_screen.dart';
 import '../../../dashboard/presentation/screens/dashboard_screen.dart';
 
@@ -172,7 +174,25 @@ class _SplashScreenState extends State<SplashScreen>
   /// Pengecekan 5 tahapan di latar belakang (Background Logic)
   Future<void> _runBackgroundDiagnostic() async {
     try {
-      // 1. Pengecekan Koneksi Internet & BMKG di latar belakang
+      // 1. Status darurat resmi dari backend SIGAP. Backend yang memutuskan
+      //    (ambang magnitudo, masa berlaku, wilayah terdampak); splash tidak
+      //    lagi memakai ambang magnitudo mentah yang bisa memicu mode darurat
+      //    untuk gempa kecil di luar Padang.
+      if (widget.simulateEmergency != true) {
+        final status = await AlertRepository.instance
+            .fetchStatus()
+            .timeout(const Duration(milliseconds: 1500));
+        if (status.available && status.isEmergency) {
+          _isEmergencyActive = true;
+          final alert = status.alert;
+          _ttsSpeechText = alert == null
+              ? 'Peringatan darurat aktif untuk Kota Padang. Harap segera menuju shelter terdekat.'
+              : 'Peringatan dari ${alert.sourceName ?? 'BMKG'}: ${alert.title} di ${alert.affectedArea}. Harap segera amankan diri dan menuju tempat evakuasi terdekat!';
+        }
+      }
+
+      // 2. Pengecekan koneksi (dipakai untuk pesan mode offline, bukan untuk
+      //    menyimpulkan status aman).
       bool isOnline = true;
       if (widget.simulateOffline == true) {
         isOnline = false;
@@ -183,28 +203,20 @@ class _SplashScreenState extends State<SplashScreen>
             onTimeout: () => BmkgGempa.fallbackPadang,
           );
           isOnline = gempa.isLiveFromApi;
-
-          // Evaluasi peringatan darurat valid
-          final mag = double.tryParse(gempa.magnitude) ?? 0.0;
-          if (widget.simulateEmergency == true || mag >= 5.0) {
-            _isEmergencyActive = true;
-            _ttsSpeechText =
-                'PERINGATAN DARURAT RESMI BMKG KOTA PADANG: Telah terjadi gempa bumi berkekuatan Magnitudo ${gempa.magnitude} pada kedalaman ${gempa.kedalaman} di ${gempa.wilayah}. Waspadai potensi gempa susulan. Harap segera amankan diri dan menuju shelter atau Tempat Evakuasi Sementara terdekat!';
-          }
         } catch (_) {
           isOnline = false;
         }
       }
 
-      // 2. Aturan Fallback jika offline
-      if (!isOnline && widget.simulateEmergency != true) {
-        // Menggunakan data cache riwayat tanpa mengklaim kondisi aman
-        _isEmergencyActive = false;
-      }
-
+      // 3. Peringatan simulasi pameran selalu menang atas data jaringan.
       if (widget.simulateEmergency == true) {
         _isEmergencyActive = true;
-        _ttsSpeechText = 'PERINGATAN DARURAT RESMI BMKG KOTA PADANG: Telah terjadi gempa bumi Magnitudo 5.8 di Barat Daya Kota Padang. Waspadai gempa susulan dan segera menuju shelter terdekat.';
+        _ttsSpeechText = 'Peringatan simulasi pameran: gempa Magnitudo 5.8 di Barat Daya Kota Padang. '
+            'Ini BUKAN peringatan resmi BMKG. Waspadai gempa susulan dan segera menuju shelter terdekat.';
+      } else if (!isOnline) {
+        // Tanpa jaringan dan tanpa status darurat yang terkonfirmasi: jangan
+        // mengklaim kondisi aman.
+        _isEmergencyActive = false;
       }
     } catch (_) {
       // Fail-safe: abaikan error pengecekan agar aplikasi tidak pernah gagal membuka
@@ -220,6 +232,26 @@ class _SplashScreenState extends State<SplashScreen>
       widget.onInitializationComplete!();
       return;
     }
+
+    // 0. Notifikasi gempa yang membuka aplikasi dari kondisi mati: pengguna
+    //    mengetuk notifikasi, jadi tujuannya tab Peringatan — bukan Beranda
+    //    atau Onboarding. Dicek di sini karena navigator baru siap sekarang;
+    //    bila diambil sebelum Splash, rutenya tertimpa.
+    PushNotificationService.takeInitialMessage().then((message) {
+      if (!mounted) return;
+      if (message == null || message.data.isEmpty) return;
+      if (!widget.isUserLoggedIn) return;
+
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder(
+          pageBuilder: (context, a1, a2) =>
+              DashboardScreen(userName: widget.userName, initialTab: 1),
+          transitionsBuilder: (context, a1, a2, child) =>
+              FadeTransition(opacity: a1, child: child),
+          transitionDuration: const Duration(milliseconds: 400),
+        ),
+      );
+    });
 
     // 1. Kondisi Darurat Aktif: Langsung buka Beranda Darurat tanpa login + aktifkan TTS
     if (_isEmergencyActive) {

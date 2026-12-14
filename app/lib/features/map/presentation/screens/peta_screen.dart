@@ -1,6 +1,8 @@
+import 'package:sigap/widgets/location_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:sigap/core/network/api_config.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
@@ -76,7 +78,7 @@ class _PetaScreenState extends State<PetaScreen>
   static const LatLng _padangCenter = LatLng(-0.9471, 100.3658);
 
   // Lokasi Pengguna Saat Ini ("My Location" - Padang Barat dekat Air Tawar / UNP)
-  static const LatLng _userLocation = LatLng(-0.9492, 100.3542);
+  LatLng? _userLocation;
 
   // Camera Boundary: Batas Geser Peta Terkunci Khusus Wilayah Padang & Sekitarnya
   final LatLngBounds _padangBounds = LatLngBounds(
@@ -282,21 +284,11 @@ class _PetaScreenState extends State<PetaScreen>
     _mapController.move(_padangCenter, 13.0);
   }
 
-  void _moveToMyLocation() {
-    HapticFeedback.mediumImpact();
-    _mapController.move(_userLocation, 15.0);
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '📍 Memusatkan ke Lokasi Anda (Padang Barat · GPS Akurat)',
-          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: const Color(0xFF2563EB),
-        duration: const Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+  Future<void> _moveToMyLocation() async {
+    final choice=await Navigator.push<LocationChoice>(context,MaterialPageRoute(builder:(_)=>const LocationPicker(purpose:'Titik ini hanya ditampilkan di peta, tidak dibagikan.')));
+    if (!mounted || choice?.point==null)return;
+    setState(()=>_userLocation=choice!.point);
+    _mapController.move(choice!.point!,15);
   }
 
   void _zoomIn() {
@@ -332,7 +324,8 @@ class _PetaScreenState extends State<PetaScreen>
     });
 
     // Geser peta agar menampilkan rute antara lokasi pengguna dan shelter
-    final bounds = LatLngBounds(_userLocation, _selectedLocation.position);
+    if (_userLocation == null) return;
+    final bounds = LatLngBounds(_userLocation!, _selectedLocation.position);
     _mapController.fitCamera(
       CameraFit.bounds(
         bounds: bounds,
@@ -359,7 +352,8 @@ class _PetaScreenState extends State<PetaScreen>
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                'Rute Evakuasi Aktif: Ikuti jalur hijau menuju ${_selectedLocation.name} (${_selectedLocation.distance})',
+                'Garis bantu arah ke ${_selectedLocation.name} (${_selectedLocation.distance}). '
+                'Ini bukan rute jalan yang terverifikasi aman.',
                 style: GoogleFonts.plusJakartaSans(
                   fontWeight: FontWeight.w700,
                   fontSize: 12.5,
@@ -515,6 +509,10 @@ class _PetaScreenState extends State<PetaScreen>
         // Floating Map Action Buttons (Lokasi Saya, Zoom, Pusatkan)
         _buildFloatingMapControls(),
 
+        // Atribusi wajib penyedia tile. Diletakkan sejajar tombol kontrol
+        // (bukan pojok bawah) karena kartu navigasi bawah menutupi area itu.
+        _buildMapAttribution(),
+
         // 3. KARTU NAVIGASI DARURAT (Draggable Bottom Sheet di Bawah Peta)
         _buildEmergencyBottomSheet(),
       ],
@@ -612,6 +610,7 @@ class _PetaScreenState extends State<PetaScreen>
             ),
           ),
           IconButton(
+            tooltip: 'Filter peta',
             icon: const Icon(
               Icons.tune_rounded,
               color: AppColors.primaryDark,
@@ -632,6 +631,7 @@ class _PetaScreenState extends State<PetaScreen>
             },
           ),
           IconButton(
+            tooltip: 'Buka pengaturan',
             icon: const Icon(
               Icons.settings_outlined,
               color: AppColors.primaryDark,
@@ -645,6 +645,28 @@ class _PetaScreenState extends State<PetaScreen>
             },
           ),
         ],
+      ),
+    );
+  }
+
+  /// Label atribusi penyedia tile, wajib terlihat menurut ketentuan OSM/CARTO.
+  Widget _buildMapAttribution() {
+    return Positioned(
+      left: 12,
+      bottom: 230,
+      child: Semantics(
+        label: 'Sumber peta: ${ApiConfig.mapAttribution}',
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.85),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            ApiConfig.mapAttribution,
+            style: const TextStyle(fontSize: 10, color: Color(0xFF1F2937)),
+          ),
+        ),
       ),
     );
   }
@@ -671,10 +693,10 @@ class _PetaScreenState extends State<PetaScreen>
         ),
       ),
       children: [
-        // Tile Layer Peta Dunia (OpenStreetMap Tile Server)
+        // Tile peta dasar: CARTO bila MAP_TILE_KEY diisi, OSM publik bila tidak.
         TileLayer(
-          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          userAgentPackageName: 'id.sigap.padang.siaga',
+          urlTemplate: ApiConfig.mapTileUrl,
+          userAgentPackageName: ApiConfig.mapUserAgentPackage,
           maxZoom: 19,
           minZoom: 11,
         ),
@@ -698,17 +720,17 @@ class _PetaScreenState extends State<PetaScreen>
           ),
 
         // Polyline Rute Evakuasi Jalan Kaki (Ketika user menekan tombol Mulai Rute)
-        if (_isNavigating) ...[
+        if (_isNavigating && _userLocation!=null) ...[
           PolylineLayer(
             polylines: [
               Polyline(
                 points: [
-                  _userLocation,
+                  _userLocation!,
                   LatLng(
-                    (_userLocation.latitude +
+                    (_userLocation!.latitude +
                             _selectedLocation.position.latitude) /
                         2,
-                    _userLocation.longitude + 0.002,
+                    _userLocation!.longitude + 0.002,
                   ),
                   _selectedLocation.position,
                 ],
@@ -724,8 +746,8 @@ class _PetaScreenState extends State<PetaScreen>
         MarkerLayer(
           markers: [
             // Layer "My Location" (Titik biru berkedip lokasi pengguna saat ini)
-            Marker(
-              point: _userLocation,
+            if (_userLocation!=null) Marker(
+              point: _userLocation!,
               width: 50,
               height: 50,
               child: ScaleTransition(
@@ -858,6 +880,7 @@ class _PetaScreenState extends State<PetaScreen>
                 ),
                 suffixIcon: _searchController.text.isNotEmpty
                     ? IconButton(
+                        tooltip: 'Hapus pencarian',
                         icon: const Icon(Icons.clear_rounded, size: 20),
                         onPressed: () {
                           _searchController.clear();
@@ -995,26 +1018,10 @@ class _PetaScreenState extends State<PetaScreen>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Tombol Titik Kumpul Keluarga
-          FloatingActionButton.small(
-            heroTag: 'family_meeting_point_btn',
-            backgroundColor: Colors.green,
-            foregroundColor: Colors.white,
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Menampilkan rute ke Titik Kumpul Keluarga...'),
-                ),
-              );
-            },
-            elevation: 4,
-            child: const Icon(Icons.family_restroom, size: 20),
-          ),
-          const SizedBox(height: 8),
-
           // Tombol Pusatkan ke Lokasi Pengguna ("My Location")
           FloatingActionButton.small(
             heroTag: 'my_location_btn',
+            tooltip: 'Lokasi saya',
             backgroundColor: Colors.white,
             foregroundColor: const Color(0xFF2563EB),
             onPressed: _moveToMyLocation,
@@ -1026,6 +1033,7 @@ class _PetaScreenState extends State<PetaScreen>
           // Tombol Reset ke Pusat Kota Padang
           FloatingActionButton.small(
             heroTag: 'center_padang_btn',
+            tooltip: 'Pusatkan ke Kota Padang',
             backgroundColor: Colors.white,
             foregroundColor: AppColors.primaryDark,
             onPressed: _moveToPadangCenter,
@@ -1051,6 +1059,7 @@ class _PetaScreenState extends State<PetaScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
+                  tooltip: 'Perbesar peta',
                   icon: const Icon(
                     Icons.add_rounded,
                     color: AppColors.primaryDark,
@@ -1065,6 +1074,7 @@ class _PetaScreenState extends State<PetaScreen>
                 ),
                 Container(height: 1, width: 28, color: AppColors.borderLight),
                 IconButton(
+                  tooltip: 'Perkecil peta',
                   icon: const Icon(
                     Icons.remove_rounded,
                     color: AppColors.primaryDark,
@@ -1120,7 +1130,7 @@ class _PetaScreenState extends State<PetaScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    'PANDUAN RUTE JALAN KAKI AKTIF',
+                    'PANDUAN GARIS BANTU ARAH (BUKAN RUTE AMAN)',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w900,
@@ -1140,6 +1150,7 @@ class _PetaScreenState extends State<PetaScreen>
               ),
             ),
             IconButton(
+              tooltip: 'Tutup',
               icon: const Icon(
                 Icons.close_rounded,
                 color: Colors.white,
@@ -1388,19 +1399,19 @@ class _PetaScreenState extends State<PetaScreen>
             const SizedBox(height: 14),
 
             // TOMBOL UTAMA SANGAT BESAR & MENCOLOK:
-            // "Mulai Rute Evakuasi (Jalan Kaki)"
+            // "Tampilkan Garis Bantu Arah" (bukan rute aman terverifikasi).
             SizedBox(
               width: double.infinity,
               height: 52,
               child: ElevatedButton.icon(
                 onPressed: _startEvacuationRoute,
                 icon: const Icon(
-                  Icons.directions_walk_rounded,
+                  Icons.route_rounded,
                   color: Colors.white,
                   size: 24,
                 ),
                 label: Text(
-                  'Mulai Rute Evakuasi (Jalan Kaki)',
+                  'Tampilkan Garis Bantu Arah',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w900,

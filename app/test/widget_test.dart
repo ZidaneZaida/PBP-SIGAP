@@ -1,19 +1,44 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sigap/core/network/api_client.dart';
+import 'package:sigap/features/auth/data/auth_service.dart';
 import 'package:sigap/main.dart';
 import 'package:sigap/features/alerts/presentation/screens/alerts_screen.dart';
 import 'package:sigap/features/dashboard/presentation/screens/dashboard_screen.dart';
 import 'package:sigap/features/family/presentation/screens/family_assistance_screen.dart';
-import 'package:sigap/features/family/presentation/screens/keluarga_screen.dart';
 import 'package:sigap/features/map/presentation/screens/risk_map_screen.dart';
 import 'package:sigap/features/settings/presentation/screens/settings_screen.dart';
 import 'package:sigap/features/profile/presentation/screens/profile_screen.dart';
 
+import 'package:sigap/features/alerts/data/alert_repository.dart';
 import 'package:sigap/features/splash/presentation/screens/splash_screen.dart';
 import 'package:sigap/features/auth/presentation/screens/login_screen.dart';
 import 'package:sigap/features/auth/presentation/screens/register_screen.dart';
 
+/// Repository tiruan yang selalu gagal dimuat, tanpa menyentuh jaringan.
+///
+/// Dipakai untuk memastikan UI menampilkan "belum dapat diperbarui" dan
+/// tidak pernah mengklaim kondisi aman saat sumber tidak tersedia.
+class _UnavailableAlertRepository extends AlertRepository {
+  @override
+  Future<AlertFeed> fetchFeed() async => AlertFeed.unavailable;
+}
+
 void main() {
+  testWidgets('Lonceng Beranda membuka daftar peringatan', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
+    await tester.tap(find.byTooltip('Notifikasi bencana'));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('Peringatan Bencana'), findsOneWidget);
+    expect(find.text('🚨 Info Bencana'), findsOneWidget);
+  });
+
   testWidgets(
     'Splash screen loads properly with clean minimalist design and text',
     (WidgetTester tester) async {
@@ -77,13 +102,14 @@ void main() {
       );
 
       // Form
-      expect(find.text('Email atau Nomor HP'), findsOneWidget);
+      expect(find.text('Email'), findsOneWidget);
+      expect(find.text('Email atau Nomor HP'), findsNothing);
       expect(find.text('Kata Sandi'), findsOneWidget);
       expect(find.text('Lupa kata sandi?'), findsOneWidget);
 
       // Tombol Aksi
       expect(find.text('MASUK'), findsOneWidget);
-      expect(find.text('Masuk dengan Google'), findsOneWidget);
+      expect(find.text('Masuk dengan Google'), findsNothing);
 
       // Navigasi Bawah
       expect(find.text('Belum punya akun SIGAP? '), findsOneWidget);
@@ -120,10 +146,12 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('Baca Syarat & Ketentuan'), findsOneWidget);
+      expect(find.text('Baca Kebijakan Privasi'), findsOneWidget);
 
       // Tombol Aksi
       expect(find.text('BUAT AKUN'), findsOneWidget);
-      expect(find.text('Daftar dengan Google'), findsOneWidget);
+      expect(find.text('Daftar dengan Google'), findsNothing);
 
       // Navigasi Bawah
       expect(find.text('Sudah punya akun? '), findsOneWidget);
@@ -135,9 +163,69 @@ void main() {
   );
 
   testWidgets(
+    'Modal Lupa Kata Sandi memvalidasi email dan memanggil endpoint reset',
+    (WidgetTester tester) async {
+      var calls = 0;
+      final mock = MockClient((request) async {
+        calls += 1;
+        return http.Response(
+          jsonEncode({'status': 'success', 'message': 'ok'}),
+          200,
+        );
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: LoginScreen(
+            authService: AuthService(api: ApiClient.forTest(mock)),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Lupa kata sandi?'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Pemulihan Kata Sandi'), findsOneWidget);
+      expect(find.text('Email terdaftar'), findsOneWidget);
+
+      // Email tidak valid ditolak dan tidak memanggil server.
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email terdaftar'),
+        'bukan-email',
+      );
+      await tester.tap(find.text('KIRIM TAUTAN PEMULIHAN'));
+      await tester.pump();
+      expect(find.text('Format email tidak valid'), findsOneWidget);
+      expect(calls, 0);
+
+      // Email valid memanggil server dan menampilkan pesan netral.
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email terdaftar'),
+        'warga@example.com',
+      );
+      await tester.tap(find.text('KIRIM TAUTAN PEMULIHAN'));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(
+        find.text(
+          'Jika email terdaftar, tautan pemulihan telah dikirim. Periksa kotak masuk atau folder spam.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'PeringatanScreen / AlertsScreen loads with Sticky Header, TabBar, Dynamic State, and Buku Saku',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const MaterialApp(home: AlertsScreen()));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AlertsScreen(
+            alertRepository: _UnavailableAlertRepository(),
+            showDemoControls: true,
+          ),
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 100));
 
       // 1. ATURAN GLOBAL: Sticky Header & Bottom Navigation Bar (Tab Peringatan Aktif)
@@ -151,35 +239,22 @@ void main() {
       expect(find.text('🚨 Info Bencana'), findsOneWidget);
       expect(find.text('📖 Buku Saku'), findsOneWidget);
 
-      // 3. TAB 1: KONDISI AMAN (Default Empty State)
-      expect(find.text('Kondisi Aman Terkendali'), findsOneWidget);
+      // 3. TAB 1: SUMBER GAGAL -> harus "belum dapat diperbarui", BUKAN "aman".
+      //    Repository tiruan mengembalikan AlertFeed.unavailable agar test tidak
+      //    bergantung pada jaringan.
       expect(
-        find.text(
-          'Saat ini tidak ada peringatan bencana aktif dari BMKG di Kota Padang.',
-        ),
+        find.text('Status peringatan belum dapat diperbarui'),
         findsOneWidget,
       );
-      expect(find.byIcon(Icons.check_circle_rounded), findsWidgets);
+      expect(find.text('Riwayat 30 Hari Terakhir'), findsOneWidget);
+      expect(find.text('Riwayat tidak dapat dimuat.'), findsOneWidget);
+      expect(find.text('Kondisi Aman Terkendali'), findsNothing);
 
-      // 4. TAB 1: UJI KONDISI DARURAT (Switch via Pill Toggle)
-      await tester.tap(find.text('Mode: Aman'));
+      // 4. TAB 1: TOMBOL SIMULASI tetap memindahkan mode darurat/aman,
+      //    tetapi kartu peringatan TIDAK lagi berisi gempa statis.
+      await tester.tap(find.text('Simulasikan Peringatan Darurat'));
       await tester.pump(const Duration(milliseconds: 200));
-
-      // Verifikasi Kartu Darurat
-      expect(find.text('AWAS'), findsOneWidget);
-      expect(find.text('Baru saja'), findsOneWidget);
-      expect(find.text('Gempa Bumi M 6.0'), findsOneWidget);
-      expect(
-        find.text('Kedalaman 10 km • Jarak dari lokasi Anda: 14 km'),
-        findsOneWidget,
-      );
-      expect(find.text('🚨 BERPOTENSI TSUNAMI'), findsOneWidget);
-      expect(find.text('Sumber: BMKG'), findsOneWidget);
-      expect(find.text('Bacakan Arahan'), findsWidgets);
-
-      // Uji Tombol 🔊 "Bacakan Arahan"
-      await tester.tap(find.text('Bacakan Arahan').first);
-      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Gempa Bumi M 6.0'), findsNothing);
 
       // 5. TAB 2: UJI BUKU SAKU (Offline Guide & BukuSakuSheet TTS Modal)
       await tester.tap(find.text('📖 Buku Saku'));
@@ -215,25 +290,23 @@ void main() {
   testWidgets('Family & Assistance screen loads properly with all sections', (
     WidgetTester tester,
   ) async {
+    SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const MaterialApp(home: FamilyAssistanceScreen()));
+    await tester.pump(const Duration(milliseconds: 200));
 
-    // Verify Title & Subtitle
-    expect(find.text('Keluarga & Bantuan'), findsWidgets);
-    expect(find.text('PERBARUI STATUS SAYA'), findsOneWidget);
-    expect(find.text('SAYA AMAN'), findsOneWidget);
-    expect(find.text('BUTUH BANTUAN'), findsOneWidget);
+    // Verify Header & Status Bar
+    expect(find.text('Pantauan Keluarga'), findsOneWidget);
+    expect(find.text('Status Anda:'), findsOneWidget);
+    expect(find.text('Ubah Status'), findsOneWidget);
 
-    // Verify members
-    expect(find.text('Ibu'), findsOneWidget);
-    expect(find.text('Ayah'), findsOneWidget);
-    expect(find.text('Adik'), findsOneWidget);
-
-    // Verify Emergency Contact & Assistance
-    expect(find.text('Kontak darurat'), findsOneWidget);
-    expect(find.text('Nurhayati'), findsOneWidget);
-    expect(find.text('Bantuan di sekitar Anda'), findsOneWidget);
-    expect(find.text('RSUD terdekat'), findsOneWidget);
-    expect(find.text('Darurat segera? Hubungi 112'), findsOneWidget);
+    // Verify local meeting point card & family section
+    expect(
+      find.text('Pilihan titik temu lokal (bukan shelter resmi)'),
+      findsOneWidget,
+    );
+    expect(find.text('Keluarga'), findsWidgets);
+    expect(find.text('Muat ulang status'), findsOneWidget);
+    expect(find.text('Beranda'), findsOneWidget);
   });
 
   testWidgets(
@@ -261,7 +334,10 @@ void main() {
       expect(find.text('Gedung TES UNP'), findsWidgets);
       expect(find.text('400 meter'), findsOneWidget);
       expect(find.text('5 mnt jalan kaki'), findsOneWidget);
-      expect(find.text('Mulai Rute Evakuasi (Jalan Kaki)'), findsOneWidget);
+      expect(find.text('Tampilkan Garis Bantu Arah'), findsOneWidget);
+
+      // Atribusi penyedia tile wajib terlihat (OSM bila MAP_TILE_KEY kosong).
+      expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
 
       // 4. Uji Tap Filter Chip [🌊 Zona Tsunami]
       await tester.ensureVisible(find.text('🌊 Zona Tsunami'));
@@ -269,141 +345,146 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
 
       // 5. Uji Tap Tombol "Mulai Rute Evakuasi (Jalan Kaki)"
-      await tester.ensureVisible(find.text('Mulai Rute Evakuasi (Jalan Kaki)'));
-      await tester.tap(find.text('Mulai Rute Evakuasi (Jalan Kaki)'));
+      await tester.ensureVisible(find.text('Tampilkan Garis Bantu Arah'));
+      await tester.tap(find.text('Tampilkan Garis Bantu Arah'));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('PANDUAN RUTE JALAN KAKI AKTIF'), findsOneWidget);
+      expect(find.text('PANDUAN GARIS BANTU ARAH (BUKAN RUTE AMAN)'), findsOneWidget);
     },
   );
 
   testWidgets(
-    'PengaturanScreen / SettingsScreen loads with elderly-friendly UX, 4 cards, auto-save, and logout',
+    'PengaturanScreen / SettingsScreen loads preferences, checklist, and logout dialog',
     (WidgetTester tester) async {
       await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
-
-      // 1. NAVIGASI: Top App Bar khusus dengan tombol Kembali
-      expect(find.text('Pengaturan'), findsOneWidget);
-      expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsOneWidget);
-
-      // Pastikan Bottom Navigation Bar disembunyikan
-      expect(find.byType(BottomNavigationBar), findsNothing);
-
-      // 2. SEKSI 1: AKUN & ID MEDIS (Warna Aksen Hijau)
-      expect(find.text('AKUN & ID MEDIS'), findsOneWidget);
-      expect(find.text('Profil & Kontak Darurat'), findsOneWidget);
-      expect(find.text('ID Medis (Darurat SAR)'), findsOneWidget);
-      expect(
-        find.text('Golongan darah, alergi, & riwayat penyakit'),
-        findsOneWidget,
-      );
-
-      // 3. SEKSI 2: AKSESIBILITAS & EVAKUASI (Sangat Penting)
-      expect(find.text('AKSESIBILITAS & EVAKUASI'), findsOneWidget);
-      expect(find.text('Ukuran Teks Aplikasi'), findsOneWidget);
-      expect(find.text('Normal'), findsOneWidget);
-      expect(find.text('Besar'), findsOneWidget);
-      expect(find.text('Sangat Besar'), findsOneWidget);
-      expect(find.text('Prioritas Pendamping Evakuasi'), findsOneWidget);
-      expect(find.text('Asisten Suara Otomatis'), findsOneWidget);
-
-      // Uji Auto-Save pada Segmented Button "Besar"
-      await tester.tap(find.text('Besar'));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(find.textContaining('Ukuran teks diubah'), findsOneWidget);
-
-      // Scroll ke bawah untuk melihat Seksi 3
-      await tester.drag(find.byType(ListView), const Offset(0, -400));
-      await tester.pump(const Duration(milliseconds: 100));
-
-      // 4. SEKSI 3: DATA OFFLINE & PRIVASI
-      expect(find.text('DATA OFFLINE & PRIVASI'), findsOneWidget);
-      expect(find.text('Peta & Buku Saku Offline'), findsOneWidget);
-      expect(find.text('50 MB Tersimpan'), findsOneWidget);
-      expect(find.text('Berbagi Lokasi GPS'), findsOneWidget);
-      expect(find.text('Hanya Saat Darurat'), findsOneWidget);
-      expect(find.text('Selalu Bagikan'), findsOneWidget);
-      expect(find.text('Cadangan SMS Darurat'), findsOneWidget);
-
-      // Uji Toggle Switch Auto-Save
-      final switches = find.byType(Switch);
-      expect(switches, findsWidgets);
-      await tester.tap(switches.last);
-      await tester.pump(const Duration(milliseconds: 100));
-
-      // 5. SEKSI 4: KELUAR AKUN & VERSI APLIKASI
-      await tester.drag(find.byType(ListView), const Offset(0, -300));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Keluar Akun (Log Out)'), findsOneWidget);
-      expect(find.text('SIGAP v1.0.0 - BPBD Kota Padang'), findsOneWidget);
-
-      // 6. AUTO-SAVE: Pastikan TIDAK ADA tombol "Simpan Perubahan" di paling bawah
-      expect(find.text('Simpan Perubahan'), findsNothing);
-      expect(find.text('SIMPAN PERUBAHAN'), findsNothing);
-
-      // 7. Uji Dialog Logout
-      await tester.tap(find.text('Keluar Akun (Log Out)'));
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Keluar Akun?'), findsOneWidget);
-      expect(find.text('Ya, Keluar Akun'), findsOneWidget);
+
+      expect(find.text('Pengaturan'), findsOneWidget);
+      expect(find.text('Profil akun'), findsOneWidget);
+      expect(find.text('Checklist Tas Siaga'), findsOneWidget);
+      expect(find.text('Ubah kata sandi'), findsOneWidget);
+      expect(find.text('Keluar akun'), findsOneWidget);
+      expect(find.text('Hapus akun'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Kebijakan Privasi & Syarat Ketentuan'),
+        200,
+      );
+      expect(find.text('Kebijakan Privasi & Syarat Ketentuan'), findsOneWidget);
+
+      // Tanpa backend, preferensi menampilkan tombol coba lagi yang jujur
+      expect(find.text('Preferensi gagal dimuat · Coba lagi'), findsOneWidget);
+
+      // Uji Dialog Logout
+      await tester.tap(find.text('Keluar akun'));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Keluar akun?'), findsOneWidget);
+      expect(find.text('Keluar'), findsOneWidget);
       expect(find.text('Batal'), findsOneWidget);
       await tester.tap(find.text('Batal'));
       await tester.pump(const Duration(milliseconds: 200));
     },
   );
 
-  testWidgets('Profile screen loads properly with identity and form fields', (
+  testWidgets(
+    'PengaturanScreen menampilkan sheet Ubah kata sandi dan Hapus akun tervalidasi',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      var deleteCalls = 0;
+      final mock = MockClient((request) async {
+        if (request.url.path == '/api/me/' && request.method == 'DELETE') {
+          deleteCalls += 1;
+          return http.Response(
+            jsonEncode({'status': 'success', 'message': 'Akun dihapus'}),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({'status': 'error', 'message': 'Unavailable'}),
+          400,
+        );
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsScreen(
+            authService: AuthService(api: ApiClient.forTest(mock)),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // 1. Sheet Ubah kata sandi memvalidasi minimal 8 karakter & konfirmasi.
+      await tester.tap(find.text('Ubah kata sandi'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kata sandi saat ini'), findsOneWidget);
+      expect(find.text('SIMPAN KATA SANDI'), findsOneWidget);
+      await tester.tap(find.text('SIMPAN KATA SANDI'));
+      await tester.pump();
+      expect(
+        find.text('Kata sandi saat ini tidak boleh kosong'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Tutup'));
+      await tester.pumpAndSettle();
+
+      // 2. Sheet Hapus akun menonaktifkan tombol saat password kosong.
+      await tester.tap(find.text('Hapus akun'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hapus akun permanen'), findsOneWidget);
+
+      final btnFinder = find.widgetWithText(
+        ElevatedButton,
+        'Hapus Akun Permanen',
+      );
+      expect(tester.widget<ElevatedButton>(btnFinder).onPressed, isNull);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Masukkan kata sandi Anda'),
+        'SandiBenar2026!',
+      );
+      await tester.pump();
+      expect(tester.widget<ElevatedButton>(btnFinder).onPressed, isNotNull);
+
+      await tester.tap(btnFinder);
+      await tester.pumpAndSettle();
+      expect(deleteCalls, 1);
+      expect(find.text('Selamat Datang di SIGAP'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Profile screen renders retry state when server unavailable', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: ProfileScreen()));
+    await tester.pump(const Duration(milliseconds: 200));
 
-    // Verify Title & Subtitle
-    expect(find.text('Profil'), findsOneWidget);
-    expect(
-      find.text('Kelola data pribadi dan preferensi kesiapsiagaan Anda.'),
-      findsOneWidget,
-    );
-
-    // Verify Identity
-    expect(find.text('AR'), findsOneWidget);
-    expect(find.text('Aulia Rahman'), findsWidgets);
-    expect(find.text('Akun terverifikasi · ID SIGAP 02941'), findsOneWidget);
-    expect(find.text('GANTI FOTO'), findsOneWidget);
-
-    // Verify Form Labels
-    expect(find.text('Nama lengkap'), findsOneWidget);
-    expect(find.text('Nomor telepon'), findsOneWidget);
-    expect(find.text('Email'), findsOneWidget);
-    expect(find.text('Alamat'), findsOneWidget);
-    expect(find.text('SIMPAN PERUBAHAN'), findsOneWidget);
+    expect(find.text('Profil gagal dimuat · Coba lagi'), findsOneWidget);
+    expect(find.text('Dashboard'), findsOneWidget);
+    expect(find.text('Peringatan'), findsOneWidget);
+    expect(find.text('Peta risiko'), findsOneWidget);
+    expect(find.text('Keluarga & Bantuan'), findsOneWidget);
   });
 
   testWidgets(
-    'HomeScreen / DashboardScreen loads properly with dynamic state UI, quick actions, and family circle',
+    'HomeScreen / DashboardScreen loads properly with dynamic state UI and quick actions',
     (WidgetTester tester) async {
-      await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
-      await tester.pump(const Duration(milliseconds: 100));
+      SharedPreferences.setMockInitialValues({});
+      // Build demo: kontrol simulasi aktif sehingga alur darurat bisa diuji.
+      await tester.pumpWidget(
+        const MaterialApp(home: HomeScreen(showDemoControls: true)),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
 
-      // 1. Header (Profil Pengguna sederhana, TANPA jam statis)
+      // 1. Header
       expect(find.text('Halo, Warga Padang'), findsOneWidget);
       expect(find.text('Kota Padang, Sumbar'), findsOneWidget);
-      expect(find.textContaining('09:41'), findsNothing); // Tanpa jam statis!
+      expect(find.textContaining('09:41'), findsNothing);
 
       // 2. KARTU STATUS UTAMA - STATE AMAN (Default)
-      expect(find.text('STATUS NORMAL'), findsOneWidget);
-      expect(
-        find.text(
-          'Kondisi Kota Padang: AMAN • Tidak ada peringatan bencana aktif',
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Cuaca Padang Hari Ini'), findsOneWidget);
-      expect(find.text('29°C · Cerah Berawan'), findsOneWidget);
-      expect(find.text('Kelembapan'), findsOneWidget);
-      expect(find.text('Angin'), findsOneWidget);
+      expect(find.text('Prakiraan cuaca · BMKG'), findsOneWidget);
 
-      // 2b. Banner Edukasi & Titik Kumpul (Mode Aman)
+      // 2b. Banner Edukasi
       expect(
-        find.text('Titik Kumpul Terdekat: Gedung TES UNP (400m)'),
+        find.text('Lokasi evakuasi & rumah sakit dapat dilihat di Peta Siaga.'),
         findsOneWidget,
       );
       expect(
@@ -414,48 +495,29 @@ void main() {
       );
 
       // 3. GRID 2x2 TINDAKAN CEPAT (Quick Actions)
-      expect(find.textContaining('BUTUH BANTUAN'), findsOneWidget);
-      expect(find.text('✅ SAYA AMAN'), findsOneWidget);
+      expect(find.text('Butuh bantuan: pilih grup'), findsOneWidget);
+      expect(find.text('Laporkan aman ke grup'), findsOneWidget);
       expect(find.text('🔊 SIRINE SOS'), findsOneWidget);
       expect(find.text('📞 DARURAT 112'), findsOneWidget);
 
-      // 4. RINGKASAN KELUARGA (Family Circle)
-      expect(find.text('Pantauan Keluarga'), findsOneWidget);
-      expect(find.text('🔔 Minta Kabar'), findsOneWidget);
-      expect(find.text('Ibu'), findsOneWidget);
-      expect(find.text('Aman'), findsOneWidget);
-      expect(find.text('Adik'), findsOneWidget);
-      expect(find.text('Menunggu'), findsOneWidget);
-      expect(find.text('Ayah'), findsOneWidget);
-      expect(find.text('Belum Konfirmasi'), findsOneWidget);
-
-      // 5. BOTTOM NAVIGATION BAR (4 menu utama)
-      expect(find.text('Beranda'), findsOneWidget);
-      expect(find.text('Peringatan'), findsOneWidget);
-      expect(find.text('Peta Siaga'), findsOneWidget);
+      // 4. BOTTOM NAVIGATION BAR (4 menu utama)
+      expect(find.text('Beranda'), findsWidgets);
+      expect(find.text('Peringatan'), findsWidgets);
+      expect(find.text('Peta Siaga'), findsWidgets);
       expect(find.text('Keluarga'), findsWidgets);
 
-      // 6. UJI STATE DARURAT (Dynamic State UI Switch)
-      // Tap pill switcher untuk beralih ke Mode Darurat
-      await tester.tap(find.text('Mode: Aman'));
+      // 5. UJI STATE DARURAT (Dynamic State UI Switch)
+      await tester.tap(find.text('Beranda').first);
       await tester.pump(const Duration(milliseconds: 400));
 
-      // Verifikasi Kartu Status State Darurat
       expect(find.text('PERINGATAN DARURAT AKTIF'), findsOneWidget);
-      expect(find.text('Gempa Bumi M 6.0'), findsOneWidget);
-      expect(find.text('Jarak dari lokasi Anda: 14 km'), findsOneWidget);
+      // Tanpa data server di tes, judul berasal dari penanda simulasi.
+      expect(find.text('[SIMULASI] Gempa M 6.0 — Kota Padang'), findsOneWidget);
+      expect(find.text('MODE SIMULASI — BUKAN PERINGATAN BMKG ASLI'), findsOneWidget);
       expect(find.text('🚨 BERPOTENSI TSUNAMI'), findsOneWidget);
       expect(find.text('🔊 Bacakan'), findsOneWidget);
-      expect(
-        find.text('Episentrum: 14 km Barat Daya Padang (Kedalaman 10 km)'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('Arahan: Segera jauhi pesisir pantai & muara Batang Arau'),
-        findsOneWidget,
-      );
 
-      // Toggle penanda tsunami ("🚨 BERPOTENSI TSUNAMI" -> "✅ TIDAK BERPOTENSI TSUNAMI")
+      // Toggle penanda tsunami
       await tester.tap(find.text('🚨 BERPOTENSI TSUNAMI'));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('✅ TIDAK BERPOTENSI TSUNAMI'), findsOneWidget);
@@ -468,125 +530,15 @@ void main() {
   );
 
   testWidgets(
-    'KeluargaScreen loads with fixed header, status bar, family cards, ping, quick chat modal, and add family',
-    (WidgetTester tester) async {
-      await tester.pumpWidget(const MaterialApp(home: KeluargaScreen()));
-
-      // 1. ATURAN GLOBAL: FIXED HEADER & TITLE
-      expect(find.text('Pantauan Keluarga'), findsOneWidget);
-      expect(find.text('Jaringan Darurat Padang Siaga'), findsOneWidget);
-      expect(find.text('Siaga Jaringan'), findsOneWidget);
-
-      // 2. BAR "STATUS SAYA" (Di Bagian Paling Atas)
-      expect(find.text('Status Anda:'), findsOneWidget);
-      expect(find.text('🟢 AMAN (Update 2 mnt lalu)'), findsOneWidget);
-      expect(find.text('Ubah Status'), findsOneWidget);
-
-      // Uji Buka Modal Ubah Status Saya
-      await tester.tap(find.text('Ubah Status'));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Perbarui Status Anda'), findsOneWidget);
-      expect(find.text('🟢 SAYA AMAN'), findsOneWidget);
-      expect(find.text('🟡 SEDANG EVAKUASI / DI PERJALANAN'), findsOneWidget);
-      expect(find.text('🔴 BUTUH BANTUAN DARURAT (SOS)'), findsOneWidget);
-
-      // Pilih Opsi Bantuan Darurat
-      await tester.ensureVisible(find.text('🔴 BUTUH BANTUAN DARURAT (SOS)'));
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(find.text('🔴 BUTUH BANTUAN DARURAT (SOS)'));
-      await tester.pump(const Duration(milliseconds: 200));
-
-      // Simpan Status
-      await tester.ensureVisible(find.text('Simpan & Beri Tahu Keluarga'));
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(find.text('Simpan & Beri Tahu Keluarga'));
-      await tester.pump(const Duration(milliseconds: 300));
-
-      // Verifikasi Status Baru Tercermin di Bar
-      expect(find.text('🔴 BUTUH BANTUAN (Baru saja)'), findsOneWidget);
-
-      // 3. DAFTAR ANGGOTA KELUARGA (Vertical List)
-      expect(find.text('Anggota Keluarga Terhubung (3)'), findsOneWidget);
-
-      // Item 1: Ibu (Hijau - Aman)
-      expect(find.text('Ibu'), findsOneWidget);
-      expect(find.text('Aman di Masjid Raya'), findsOneWidget);
-      expect(find.text('🔋 78%'), findsOneWidget);
-      expect(find.text('2 mnt lalu'), findsOneWidget);
-
-      // Item 2: Adik Aulia (Oranye - Menunggu Konfirmasi)
-      expect(find.text('Adik Aulia'), findsOneWidget);
-      expect(find.text('Menuju Shelter UNP'), findsOneWidget);
-      expect(find.text('🔋 42%'), findsOneWidget);
-      expect(find.text('5 mnt lalu'), findsOneWidget);
-
-      // Item 3: Ayah Hendra (Merah - Belum Terhubung)
-      expect(find.text('Ayah Hendra'), findsOneWidget);
-      expect(find.text('Belum merespons'), findsOneWidget);
-      expect(find.text('🔋 15%'), findsOneWidget);
-      expect(find.text('18 mnt lalu'), findsOneWidget);
-
-      // 4. UJI FUNGSI PING / MINTA KABAR (LONCENG)
-      final pingIcons = find.byIcon(Icons.notifications_outlined);
-      expect(pingIcons, findsWidgets);
-      await tester.tap(pingIcons.first);
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(
-        find.textContaining('Sinyal Ping Terkirim ke Ibu'),
-        findsOneWidget,
-      );
-
-      // 5. UJI MODAL PESAN CEPAT (CANNED RESPONSES)
-      final chatButtons = find.byIcon(Icons.chat_bubble_outline_rounded);
-      expect(chatButtons, findsWidgets);
-      await tester.tap(chatButtons.first);
-      await tester.pump(const Duration(milliseconds: 300));
-
-      // Verifikasi 3 Tombol Balasan Instan Berukuran Besar
-      expect(find.text('Pesan Cepat ke Ibu'), findsOneWidget);
-      expect(find.text('Saya sudah aman di titik kumpul'), findsOneWidget);
-      expect(find.text('Baterai HP saya kritis!'), findsOneWidget);
-      expect(find.text('Tolong jemput di lokasi saya'), findsOneWidget);
-
-      // Tap balasan instan pertama
-      await tester.ensureVisible(find.text('Saya sudah aman di titik kumpul'));
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(
-        find.text('Saya sudah aman di titik kumpul'),
-        warnIfMissed: false,
-      );
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(
-        find.textContaining('Saya sudah aman di titik kumpul'),
-        findsOneWidget,
-      );
-
-      // 6. UJI TOMBOL TAMBAH KELUARGA (FAB & LIST FOOTER)
-      expect(find.text('+ Tambah Keluarga'), findsOneWidget);
-      expect(find.text('+ Tambah Keluarga via WhatsApp'), findsOneWidget);
-
-      // 7. BOTTOM NAVIGATION BAR (Tab Keluarga Aktif)
-      expect(find.text('Beranda'), findsOneWidget);
-      expect(find.text('Peringatan'), findsOneWidget);
-      expect(find.text('Peta Siaga'), findsOneWidget);
-      expect(find.text('Keluarga'), findsWidgets);
-    },
-  );
-
-  testWidgets(
     'Navigation routing, state preservation across tabs, and settings slide transition',
     (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
       await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 200));
 
       // 1. Verifikasi tab awal adalah Beranda
       expect(find.text('Halo, Warga Padang'), findsOneWidget);
-      expect(
-        find.text(
-          'Kondisi Kota Padang: AMAN • Tidak ada peringatan bencana aktif',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Prakiraan cuaca · BMKG'), findsOneWidget);
 
       // 2. Berpindah ke Tab Peringatan via Bottom Nav
       await tester.tap(find.text('Peringatan'));
@@ -614,7 +566,6 @@ void main() {
       expect(find.text('Status Anda:'), findsOneWidget);
 
       // 4. Kembali ke Tab Peringatan: Verifikasi STATE PRESERVATION
-      // "📖 Buku Saku" harus tetap aktif tanpa ter-reset ke "🚨 Info Bencana"
       await tester.tap(find.text('Peringatan'));
       await tester.pump(const Duration(milliseconds: 300));
 
@@ -629,12 +580,10 @@ void main() {
 
       // Verifikasi PengaturanScreen terbuka
       expect(find.text('Pengaturan'), findsOneWidget);
-      expect(find.text('AKUN & ID MEDIS'), findsOneWidget);
+      expect(find.text('Profil akun'), findsOneWidget);
 
-      // Tekan tombol Kembali (Back) di Pengaturan
-      final backButton = find.byIcon(Icons.arrow_back_ios_new_rounded);
-      expect(backButton, findsOneWidget);
-      await tester.tap(backButton);
+      // Kembali dari Pengaturan
+      Navigator.of(tester.element(find.text('Pengaturan'))).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 

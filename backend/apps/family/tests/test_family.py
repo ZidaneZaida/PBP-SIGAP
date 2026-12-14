@@ -1,4 +1,5 @@
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
@@ -116,3 +117,60 @@ class FamilyFlowTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["data"][0]["member_count"], 1)
         self.assertTrue(FamilyGroup.objects.filter(pk=group["id"]).exists())
+
+    def test_need_help_count_memakai_status_terakhir_tiap_anggota(self):
+        """B melapor butuh bantuan lalu aman → hitungan 1 menjadi 0."""
+        group = self._create_group()
+        FamilyMembership.objects.create(
+            family_group_id=group["id"],
+            user=self.member,
+            status=FamilyMembership.Status.ACTIVE,
+            joined_at=timezone.now(),
+        )
+
+        self._login(self.member)
+        url = f"/api/family/groups/{group['id']}/status/"
+        self.assertEqual(
+            self.client.post(url, {"status": "need_help"}, format="json").status_code,
+            201,
+        )
+        self._login(self.admin)
+        self.assertEqual(
+            self.client.get("/api/family/my-groups/").json()["data"][0][
+                "need_help_count"
+            ],
+            1,
+        )
+
+        self._login(self.member)
+        self.assertEqual(
+            self.client.post(url, {"status": "safe"}, format="json").status_code, 201
+        )
+        self._login(self.admin)
+        self.assertEqual(
+            self.client.get("/api/family/my-groups/").json()["data"][0][
+                "need_help_count"
+            ],
+            0,
+        )
+
+    def test_need_help_count_mengabaikan_anggota_belum_aktif(self):
+        """Anggota pending yang pernah minta bantuan tidak dihitung."""
+        group = self._create_group()
+        pending = FamilyMembership.objects.create(
+            family_group_id=group["id"],
+            user=self.member,
+            status=FamilyMembership.Status.PENDING,
+        )
+        SafetyStatus.objects.create(
+            family_group_id=group["id"],
+            user=self.member,
+            status=SafetyStatus.Value.NEED_HELP,
+        )
+        self.assertEqual(pending.status, FamilyMembership.Status.PENDING)
+        self.assertEqual(
+            self.client.get("/api/family/my-groups/").json()["data"][0][
+                "need_help_count"
+            ],
+            0,
+        )

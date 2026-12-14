@@ -16,7 +16,7 @@
 | M4 · Audit & otorisasi | ✅ Terverifikasi lokal | `audit_logs`, mixin, admin, permission role |
 | M4b · SIGAP-Vision (BE) | ✅ Terverifikasi lokal | app `damage_assessment`: model `DamageReport`, sinkron laporan, heatmap, shelter TES, verifikasi petugas |
 | M5 · Deploy | ⬜ Belum | render.yaml, CI |
-| M6 · Integrasi Flutter | ⬜ Belum | `app/lib/core/network/` |
+| M6 · Integrasi Flutter | 🟡 Sebagian | Vision, peta, evakuasi tersambung; Suar SOS 100% on-device |
 
 **Terverifikasi (branch `feat/lokal`, Postgres 16 lokal):**
 

@@ -152,12 +152,22 @@ Rotation aktif: refresh lama masuk blacklist.
 { "email": "warga@gmail.com" }
 ```
 
-Selalu `200`, baik email terdaftar maupun tidak (mencegah enumerasi akun).
+Selalu `200`, baik email terdaftar maupun tidak (mencegah enumerasi akun). Rate limit: `5/hour`.
+Tautan email mengarah ke halaman web Django `{PUBLIC_BASE_URL}/reset-password/?uid=...&token=...`.
 
 **Response 200:**
 ```json
 { "status": "success", "message": "Jika email terdaftar, tautan reset telah dikirim." }
 ```
+
+---
+
+### `GET / POST /reset-password/` 🔓 (Halaman Web Django)
+
+Halaman HTML mandiri yang disajikan langsung oleh backend untuk membuka tautan reset dari email:
+- `GET /reset-password/?uid=...&token=...`: memverifikasi `uid` + `token` untuk akun aktif dan merender form kata sandi baru (atau tampilan tautan tidak valid dengan status `400`).
+- `POST /reset-password/`: dilindungi CSRF, rate limit `10/hour` per IP, mengubah kata sandi, dan mencabut seluruh refresh token aktif pengguna.
+- Header wajib: `Cache-Control: no-store` dan `Referrer-Policy: no-referrer`.
 
 ---
 
@@ -172,8 +182,10 @@ Selalu `200`, baik email terdaftar maupun tidak (mencegah enumerasi akun).
 }
 ```
 
-**Response 200:** `{ "status": "success", "message": "Kata sandi berhasil diubah." }`
-**Response 400:** `{ "status": "error", "code": "INVALID_TOKEN", "message": "Tautan tidak valid atau sudah kedaluwarsa." }`
+Rate limit: `10/hour`. Seluruh refresh token lama otomatis dicabut setelah kata sandi diubah.
+
+**Response 200:** `{ "status": "success", "message": "Kata sandi berhasil diubah" }`
+**Response 400:** `{ "status": "error", "code": "VALIDATION_ERROR", "message": "..." }`
 
 ---
 
@@ -183,7 +195,16 @@ Selalu `200`, baik email terdaftar maupun tidak (mencegah enumerasi akun).
 { "old_password": "Password123", "new_password": "PasswordBaru123" }
 ```
 
-**Response 200:** `{ "status": "success", "message": "Kata sandi diperbarui." }`
+Rate limit: `5/hour`. Mencabut seluruh refresh token lama di perangkat lain dan mengembalikan pasangan token baru untuk perangkat aktif.
+
+**Response 200:**
+```json
+{
+  "status": "success",
+  "message": "Kata sandi diperbarui",
+  "data": { "tokens": { "access": "...", "refresh": "..." } }
+}
+```
 
 ---
 
@@ -287,16 +308,18 @@ Dipanggil sebelum user logout agar tidak menerima notifikasi akun lama.
 
 ### `DELETE /api/me/` 🔒
 
-Menghapus akun. **Tindakan permanen.**
+Menghapus akun setelah re-autentikasi kata sandi. **Tindakan permanen.** Rate limit: `5/hour`.
+
+**Request Body:**
+```json
+{ "password": "Password123" }
+```
 
 Perilaku:
-- `email` diganti `deleted-<uuid>@sigap.invalid`, `full_name` → `Pengguna Dihapus`, password di-unusable-kan.
-- `photo_url` dihapus dari Supabase Storage.
-- `family_memberships` → `status='rejected'`, `is_group_admin=False`; grup tanpa admin aktif ditandai untuk peninjauan.
-- `safety_statuses`, `device_tokens` dihapus.
-- `audit_logs` dipertahankan (aktor menjadi `null`).
+- Tanpa atau dengan `password` yang salah → `400 VALIDATION_ERROR` (akun tidak berubah).
+- Dalam transaksi atomik: seluruh refresh token diblacklist, keanggotaan grup keluarga dihapus (grup tanpa anggota aktif tersisa ikut dihapus; grup multi-anggota yang kehilangan admin tunggal otomatis mempromosikan anggota aktif paling awal), undangan `pending` dibatalkan, alias & token perangkat dihapus, PII profil dikosongkan, `email` dianonimkan menjadi `deleted-<uuid>@sigap.invalid`, `is_active=False`, dan kata sandi dinonaktifkan.
 
-**Response 200:** `{ "status": "success", "message": "Akun dihapus." }`
+**Response 200:** `{ "status": "success", "message": "Akun dihapus" }`
 
 ---
 
@@ -353,7 +376,12 @@ Satu request untuk layar utama. Field yang datanya kosong dikirim `null` — fro
 | `status` | `active` | `active`, `expired`, `cancelled`, `all` |
 | `disaster_type` | – | `earthquake`, `tsunami`, `flood`, `landslide`, `extreme_weather` |
 | `date_from` / `date_to` | – | ISO date, filter `published_at` |
+| `days` | – | Jendela terakhir N hari (`published_at >= now - N hari`). Rentang valid **1–90**; nilai di luar itu atau non-angka **diabaikan** (tidak memfilter) |
 | `page` / `page_size` | 1 / 10 | Maks 30 |
+
+**Catatan pemakaian di aplikasi:** tab Peringatan memakai dua panggilan —
+`?status=active` untuk peringatan yang berlaku dan
+`?status=all&days=30` untuk riwayat 30 hari. Tidak ada endpoint tambahan.
 
 **Response 200 (paginated):**
 ```json
@@ -676,6 +704,35 @@ Semua field opsional. `geojson` divalidasi dengan aturan yang sama.
 ---
 
 ## 7. Keluarga & Status Keselamatan
+
+### 7.1 Undangan berbasis ID SIGAP (MVP)
+
+Alur resmi penambahan anggota. **Mengetahui ID seseorang tidak cukup untuk
+memasukkannya ke keluarga** — penerima harus menerima undangan dari akunnya sendiri.
+`ID SIGAP` adalah `User.id` (UUID), bukan email atau nomor HP.
+
+| Method | Path | Akses | Keterangan |
+|---|---|---|---|
+| POST | `/api/family/groups/{group_id}/invitations/` | admin grup | Body `{"user_id": "<uuid>"}` → 201 `status: pending` |
+| GET | `/api/family/invitations/` | terautentikasi | `{incoming: [...], sent: [...]}` — hanya undangan yang belum dijawab |
+| POST | `/api/family/invitations/{id}/respond/` | **penerima saja** | Body `{"action": "accept" \| "decline"}` |
+| DELETE | `/api/family/groups/{group_id}/invitations/{id}/` | admin grup | Membatalkan undangan yang belum dijawab |
+| PUT | `/api/family/groups/{group_id}/alias/{user_id}/` | anggota grup | Body `{"alias": "Adik"}`; kosong = hapus alias |
+
+**Aturan yang ditegakkan server:**
+
+- Undangan ganda untuk (grup, akun) yang masih `pending` → `400`.
+- Mengundang diri sendiri → `400`; akun tak dikenal/nonaktif → `400` dengan pesan
+  yang tidak membocorkan keberadaan akun.
+- Menerima undangan membuat keanggotaan `active` **dalam satu transaksi**
+  (`select_for_update`), sehingga klik ganda menghasilkan satu keanggotaan.
+- Undangan kedaluwarsa (7 hari) → `400`, tidak membuat keanggotaan.
+- Menjawab undangan milik orang lain → `404`.
+
+**Alias bersifat pribadi dan per-pengamat.** `alias` hanya terlihat oleh pemiliknya;
+`GET .../members/` mengembalikan `alias` dan `display_name` sesuai alias milik
+pemanggil, sehingga Rani dapat memanggil Dika "Adik" sementara Dika memanggil
+Rani "Kakak". Alias tidak mengubah nama akun, status keselamatan, atau hak admin.
 
 ### `POST /api/family/groups/` 🔒
 
@@ -1229,3 +1286,12 @@ Header wajib: `X-Internal-Token: $INTERNAL_SYNC_TOKEN`
 | POST | `/api/internal/sync-bmkg/` | token | Opsional, penjadwal eksternal |
 
 **Total:** 57 endpoint. **Baru dari versi 1.0:** 19 endpoint (ditandai **Baru**).
+**Pembacaan status sendiri:** `GET /api/family/groups/{group_id}/status/` memerlukan sesi anggota aktif; `data.status` dan `data.reported_at` bernilai `null` bila belum melapor. Daftar anggota memakai `GET /api/family/groups/{group_id}/members/`; `latest_status` tidak diturunkan dari keanggotaan.
+
+### Prakiraan cuaca Beranda
+`GET /api/weather/` publik. Sumber BMKG ADM4 `13.71.03.1001` (Flamboyan Baru). `data`: area, time (ISO WIB), temperature (°C), description, humidity (%), wind (km/jam). Tanpa slot hari ini yang berlaku: 503, bukan kondisi aman.
+
+### Push peringatan petugas
+`notified_devices` menghitung pesan yang diterima FCM, bukan yang ditampilkan atau dibaca. Push hanya untuk `expires_at` di masa depan; tanpa batas waktu, peringatan tersimpan tanpa push. TTL Android/web dibatasi sisa masa berlaku.
+
+Preferensi lokasi akun: `GET/PATCH /api/me/preferences/`, `location_method` = `ask` (default), `gps`, `manual`. Preferensi bukan persetujuan berbagi. Status keluarga tanpa `share_location=true` tidak menyimpan koordinat.

@@ -6,7 +6,7 @@ Data posko & kontak ditandai BELUM TERVERIFIKASI karena sumber resmi
 
 from datetime import date
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from apps.accounts.models import User
@@ -14,17 +14,18 @@ from apps.alerts.models import Source
 from apps.guides.models import EmergencyContact, Guide
 from apps.map.models import AssistancePoint
 
+# Hanya email/nama/role. Kata sandi TIDAK disimpan di sini supaya kredensial
+# demo tidak pernah tercipta tanpa sengaja (mis. saat seed dijalankan di
+# database produksi tanpa flag).
 DEMO_USERS = [
     {
         "email": "warga@sigap.id",
-        "password": "Password123!",
         "full_name": "Ahmad Warga",
         "role": User.Role.CITIZEN,
         "is_staff": False,
     },
     {
         "email": "petugas@sigap.id",
-        "password": "Password123!",
         "full_name": "Rian Petugas BPBD",
         "role": User.Role.OFFICER,
         "is_staff": True,
@@ -86,7 +87,55 @@ GUIDES = [
 class Command(BaseCommand):
     help = "Isi data awal: sumber, kontak darurat, titik bantuan, panduan"
 
+    def add_arguments(self, parser):
+        """Daftarkan flag opsional pembuatan akun demo.
+
+        Akun demo dipisah dari seed utama agar database produksi tidak pernah
+        berisi kredensial default yang mudah ditebak.
+        """
+        parser.add_argument(
+            "--with-demo-users",
+            action="store_true",
+            help="Buat akun demo warga@sigap.id & petugas@sigap.id.",
+        )
+        parser.add_argument(
+            "--demo-password",
+            default="",
+            help=(
+                "Kata sandi akun demo. Wajib >= 12 karakter bila "
+                "--with-demo-users dipakai."
+            ),
+        )
+
+    def _create_demo_users(self, password):
+        """Buat akun demo bila belum ada; kembalikan jumlah akun yang dibuat.
+
+        Kata sandi tidak pernah ditulis ke log. Bila akun sudah ada, akun
+        dibiarkan apa adanya (idempotent).
+        """
+        created = 0
+        for data in DEMO_USERS:
+            if User.objects.filter(email=data["email"]).exists():
+                continue
+            User.objects.create_user(
+                email=data["email"],
+                password=password,
+                full_name=data["full_name"],
+                role=data["role"],
+                is_staff=data["is_staff"],
+            )
+            created += 1
+        return created
+
     def handle(self, *args, **options):
+        if options["with_demo_users"]:
+            password = options["demo_password"]
+            if len(password) < 12:
+                raise CommandError(
+                    "--with-demo-users membutuhkan --demo-password minimal "
+                    "12 karakter (jangan pakai kata sandi default)."
+                )
+
         for row in SOURCES:
             Source.objects.get_or_create(name=row["name"], defaults=row)
         self.stdout.write(self.style.SUCCESS(f"Sumber: {Source.objects.count()}"))
@@ -146,23 +195,17 @@ class Command(BaseCommand):
             guides += int(created)
         self.stdout.write(self.style.SUCCESS(f"Panduan: +{guides}"))
 
-        users_count = 0
-        for u_data in DEMO_USERS:
-            user = User.objects.filter(email=u_data["email"]).first()
-            if not user:
-                User.objects.create_user(
-                    email=u_data["email"],
-                    password=u_data["password"],
-                    full_name=u_data["full_name"],
-                    role=u_data["role"],
-                    is_staff=u_data["is_staff"],
+        if options["with_demo_users"]:
+            users_count = self._create_demo_users(options["demo_password"])
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"User demo: +{users_count} (warga@sigap.id & petugas@sigap.id)"
                 )
-                users_count += 1
-        self.stdout.write(
-            self.style.SUCCESS(
-                f"User demo: +{users_count} (warga@sigap.id & petugas@sigap.id / Password123!)"
             )
-        )
+        else:
+            self.stdout.write(
+                "User demo dilewati (tambahkan --with-demo-users --demo-password)"
+            )
         self.stdout.write(
             self.style.WARNING(
                 "Seed selesai. Data posko/kontak berstatus belum terverifikasi "

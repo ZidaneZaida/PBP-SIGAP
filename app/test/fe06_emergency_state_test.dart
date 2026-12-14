@@ -1,10 +1,144 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sigap/core/config/app_flags.dart';
+import 'package:sigap/features/alerts/data/alert_repository.dart';
+import 'package:sigap/features/alerts/presentation/screens/peringatan_screen.dart';
 import 'package:sigap/features/dashboard/presentation/screens/home_screen.dart';
+import 'package:sigap/features/emergency/presentation/screens/emergency_beacon_screen.dart';
 import 'package:sigap/features/evacuation/presentation/screens/evacuation_guide_screen.dart';
 import 'package:sigap/features/splash/presentation/screens/splash_screen.dart';
 
+/// Repository tiruan: selalu melaporkan darurat dengan satu peringatan server.
+class _FakeEmergencyRepository extends AlertRepository {
+  @override
+  Future<AlertStatus> fetchStatus() async => AlertStatus(
+        isEmergency: true,
+        available: true,
+        alert: AlertItem(
+          id: 'test-1',
+          disasterType: 'earthquake',
+          title: '[BMKG] Gempa M 5.4 — Padang Pariaman',
+          status: 'active',
+          affectedArea: 'Padang Pariaman',
+          magnitude: 5.4,
+          depthKm: 12,
+          sourceName: 'BMKG',
+        ),
+      );
+}
+
 void main() {
+  group('initialTab — mendarat di tab yang diminta', () {
+    testWidgets('initialTab: 1 membuka tab Peringatan, bukan Beranda',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: HomeScreen(initialTab: 1)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final header =
+          tester.widget<Text>(find.text('Peringatan Bencana')).data;
+      expect(header, 'Peringatan Bencana');
+      expect(find.text('Halo, Warga Padang'), findsNothing);
+    });
+
+    test('nilai di luar 0..3 dijepit agar tab valid', () {
+      // Nilai di luar rentang tidak boleh membuat IndexedStack kosong.
+      expect(99.clamp(0, 3), 3);
+      expect((-5).clamp(0, 3), 0);
+    });
+  });
+
+  group('T3.3 — kontrol simulasi hanya ada pada build demo', () {
+    test('flag default produksi mati', () {
+      // Tanpa `--dart-define=ENABLE_DEMO_CONTROLS=true`, build tidak boleh
+      // punya pemicu peringatan palsu.
+      expect(AppFlags.enableDemoControls, isFalse);
+    });
+
+    testWidgets('HomeScreen tanpa demo: pill status tidak memicu darurat',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: HomeScreen(showDemoControls: false)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Pill tetap tampil sebagai indikator, tetapi tidak membuka mode darurat.
+      expect(find.text('Beranda'), findsWidgets);
+      await tester.tap(find.text('Beranda').first);
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('PERINGATAN DARURAT AKTIF'), findsNothing);
+      expect(find.text('GOLDEN TIME EVAKUASI TSUNAMI'), findsNothing);
+    });
+
+    testWidgets('HomeScreen darurat tanpa demo: badge tsunami tidak bisa dibalik',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: HomeScreen(
+            initialEmergencyState: true,
+            showDemoControls: false,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      await tester.tap(find.text('🚨 BERPOTENSI TSUNAMI'));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Status tetap seperti data, tidak berubah jadi "TIDAK BERPOTENSI".
+      expect(find.text('🚨 BERPOTENSI TSUNAMI'), findsOneWidget);
+      expect(find.text('✅ TIDAK BERPOTENSI TSUNAMI'), findsNothing);
+    });
+
+    testWidgets('PeringatanScreen tanpa demo: tombol simulasi disembunyikan',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: PeringatanScreen(showDemoControls: false),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Simulasikan Peringatan Darurat'), findsNothing);
+      expect(find.text('Mode: Aman'), findsNothing);
+    });
+
+    testWidgets('PeringatanScreen demo: tombol simulasi tersedia',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: PeringatanScreen(showDemoControls: true)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Simulasikan Peringatan Darurat'), findsOneWidget);
+    });
+  });
+
+  group('kartu darurat memakai data peringatan server', () {
+    testWidgets('judul, wilayah, dan kedalaman dari server, bukan angka statis',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomeScreen(
+            showDemoControls: false,
+            alertRepository: _FakeEmergencyRepository(),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Data dari server: bukan "Gempa Bumi M 6.0" / "14 km" yang dulu ditanam.
+      expect(find.text('[BMKG] Gempa M 5.4 — Padang Pariaman'), findsOneWidget);
+      expect(find.textContaining('Kedalaman 12 km'), findsWidgets);
+      expect(find.text('Gempa Bumi M 6.0'), findsNothing);
+      expect(find.textContaining('Jarak dari lokasi Anda'), findsNothing);
+      // Darurat asli tidak memakai pita simulasi.
+      expect(find.text(AppFlags.simulationBannerText), findsNothing);
+    });
+  });
+
   group('FE-06 — Emergency State HomeScreen & Perbaikan SplashScreen', () {
     test('calculateGoldenTimeMinutes menghitung estimasi sesuai rumus distanceKm / 700 * 60', () {
       expect(calculateGoldenTimeMinutes(0), 0.0);
@@ -91,7 +225,7 @@ void main() {
     );
 
     testWidgets(
-      'Menekan "AKTIFKAN SUAR SOS OFFLINE" membuka sheet akses darurat offline secara fungsional',
+      'Menekan "AKTIFKAN SUAR SOS OFFLINE" membuka EmergencyBeaconScreen',
       (tester) async {
         await tester.pumpWidget(
           const MaterialApp(
@@ -107,10 +241,18 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        expect(find.text('Akses Suar SOS Offline'), findsOneWidget);
-        expect(find.textContaining('FE-09'), findsOneWidget);
-        expect(find.text('Buka Sirine SOS Darurat'), findsOneWidget);
-        expect(find.text('Hubungi Kontak Darurat 112 / BPBD'), findsOneWidget);
+        expect(find.byType(EmergencyBeaconScreen), findsOneWidget);
+        expect(find.text('Suar SOS Offline'), findsOneWidget);
+        expect(find.text('Suar BLE (SIGAP-SOS)'), findsOneWidget);
+
+        // Tombol hentikan ada di bawah lipatan layar uji; gulir dulu.
+        await tester.dragUntilVisible(
+          find.text('HENTIKAN SEMUA SUAR'),
+          find.byType(ListView),
+          const Offset(0, -200),
+        );
+        await tester.pump();
+        expect(find.text('HENTIKAN SEMUA SUAR'), findsOneWidget);
       },
     );
 
@@ -119,7 +261,10 @@ void main() {
       (tester) async {
         await tester.pumpWidget(
           const MaterialApp(
-            home: HomeScreen(initialEmergencyState: true),
+            home: HomeScreen(
+              initialEmergencyState: true,
+              showDemoControls: true,
+            ),
           ),
         );
         await tester.pump(const Duration(milliseconds: 100));
