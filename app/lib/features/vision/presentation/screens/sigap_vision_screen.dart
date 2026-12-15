@@ -3,8 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
+import '../../data/damage_classifier_factory.dart';
 import '../../data/damage_report_repository.dart';
-import '../../data/mock_damage_classifier.dart';
 import '../../data/vision_device_service.dart';
 import '../../domain/damage_classifier.dart';
 import '../../domain/models/damage_models.dart';
@@ -42,7 +42,7 @@ class _SigapVisionScreenState extends State<SigapVisionScreen> {
   @override
   void initState() {
     super.initState();
-    _classifier = widget.classifier ?? const MockDamageClassifier();
+    _classifier = widget.classifier ?? DamageClassifierFactory.createDefault();
     _repository = widget.repository ?? DamageReportRepository.instance;
     _deviceService = widget.deviceService ?? DefaultVisionDeviceService.instance;
     _repository.loadReports().catchError((_) => const <DamageScanReport>[]);
@@ -217,7 +217,9 @@ class _SigapVisionScreenState extends State<SigapVisionScreen> {
                                 runSpacing: 4,
                                 children: [
                                   _buildMiniPill(
-                                    icon: Icons.wifi_off_rounded,
+                                    icon: _classifier.requiresInternet
+                                        ? Icons.wifi_rounded
+                                        : Icons.wifi_off_rounded,
                                     label: _classifier.requiresInternet
                                         ? 'Butuh Internet'
                                         : 'Dapat Digunakan Offline',
@@ -315,6 +317,9 @@ class _SigapVisionScreenState extends State<SigapVisionScreen> {
               if (_classifier.isSimulation) ...[
                 const SizedBox(height: 14),
                 const SimulationModeBanner(),
+              ] else ...[
+                const SizedBox(height: 14),
+                const InitialAssessmentNoticeBanner(),
               ],
 
               const SizedBox(height: 16),

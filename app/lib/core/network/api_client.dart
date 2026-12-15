@@ -302,7 +302,8 @@ class ApiClient {
     );
   }
 
-  /// Mengirim berkas tunggal via `multipart/form-data` ke endpoint [path].
+  /// Mengirim berkas tunggal via `multipart/form-data` ke endpoint [path],
+  /// dengan opsional [fields] teks tambahan.
   ///
   /// [mimeType] wajib sesuai tipe gambar yang didukung server (mis. `image/jpeg`).
   Future<dynamic> postMultipart(
@@ -311,6 +312,7 @@ class ApiClient {
     required List<int> bytes,
     required String filename,
     required String mimeType,
+    Map<String, String>? fields,
     bool requiresAuth = true,
   }) {
     final uri = _buildUri(path);
@@ -319,6 +321,9 @@ class ApiClient {
       final uploadHeaders = Map<String, String>.from(headers)
         ..remove('Content-Type');
       request.headers.addAll(uploadHeaders);
+      if (fields != null && fields.isNotEmpty) {
+        request.fields.addAll(fields);
+      }
       request.files.add(
         http.MultipartFile.fromBytes(
           fieldName,

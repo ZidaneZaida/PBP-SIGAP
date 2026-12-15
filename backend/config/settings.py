@@ -46,6 +46,17 @@ ALLOWED_HOSTS = env.list(
     "ALLOWED_HOSTS",
     default=["localhost", "127.0.0.1", ".onrender.com", ".vercel.app"],
 )
+# Tambahkan hostname persis dari runtime Vercel bila tersedia agar
+# DisallowedHost tidak muncul ketika ALLOWED_HOSTS di env hanya berisi host lain.
+for _vercel_host in (
+    env("VERCEL_PROJECT_PRODUCTION_URL", default="").strip(),
+    env("VERCEL_URL", default="").strip(),
+):
+    _clean_host = (
+        _vercel_host.removeprefix("https://").removeprefix("http://").strip("/")
+    )
+    if _clean_host and _clean_host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_clean_host)
 
 # --------------------------------------------------------------------------
 # Applications
@@ -307,6 +318,17 @@ if not DEBUG and "test" not in sys.argv:
     SECURE_HSTS_PRELOAD = env.bool("SECURE_HSTS_PRELOAD", default=True)
 
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])
+for _vercel_host in (
+    env("VERCEL_PROJECT_PRODUCTION_URL", default="").strip(),
+    env("VERCEL_URL", default="").strip(),
+):
+    _clean_host = (
+        _vercel_host.removeprefix("https://").removeprefix("http://").strip("/")
+    )
+    if _clean_host:
+        _origin = f"https://{_clean_host}"
+        if _origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(_origin)
 
 # --------------------------------------------------------------------------
 # Email — Brevo port 2525 di produksi, console saat dev

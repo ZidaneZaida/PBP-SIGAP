@@ -171,6 +171,72 @@ class SimulationModeBanner extends StatelessWidget {
   }
 }
 
+/// Banner jujur untuk classifier nyata bahwa hasil merupakan indikasi awal AI,
+/// bukan pengganti inspeksi struktur resmi oleh ahli teknik sipil atau BPBD.
+class InitialAssessmentNoticeBanner extends StatelessWidget {
+  final bool compact;
+
+  const InitialAssessmentNoticeBanner({
+    super.key,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 12 : 14,
+        vertical: compact ? 8 : 11,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.mintSurface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFC2DFCD), width: 1.2),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(
+              Icons.info_outline_rounded,
+              size: 18,
+              color: AppColors.primaryDark,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Indikasi Awal AI On-Device',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: compact ? 12 : 13,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primaryDarkest,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Hasil analisis bekerja offline di perangkat sebagai panduan awal darurat, bukan pengganti inspeksi struktur resmi oleh insinyur atau BPBD.',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: compact ? 11.5 : 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.textDark,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Badge kategori kerusakan dengan pembeda warna, ikon, dan label teks yang jelas.
 class DamageCategoryBadge extends StatelessWidget {
   final DamageCategory category;

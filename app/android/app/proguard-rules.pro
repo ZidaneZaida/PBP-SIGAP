@@ -28,6 +28,12 @@
 # --- permission_handler & geolocator (nama method channel) ---
 -keep class com.baseflow.** { *; }
 
+# --- tflite_flutter (TensorFlow Lite / LiteRT JNI & FFI) ---
+-keep class org.tensorflow.lite.** { *; }
+-keep class com.google.ai.edge.litert.** { *; }
+-dontwarn org.tensorflow.lite.**
+-dontwarn com.google.ai.edge.litert.**
+
 # --- JSON model Dart lewat dart:convert tidak butuh aturan; tapi kelas
 #     yang dipertahankan oleh Flutter engine (embedding) diberi jaring pengaman. ---
 -keep class io.flutter.** { *; }

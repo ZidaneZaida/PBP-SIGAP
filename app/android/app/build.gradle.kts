@@ -32,6 +32,10 @@ android {
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
+    androidResources {
+        noCompress += listOf("tflite", "lite")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

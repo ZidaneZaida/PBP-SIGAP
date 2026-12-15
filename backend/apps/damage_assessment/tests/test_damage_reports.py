@@ -1,6 +1,9 @@
 """Uji endpoint penilaian kerusakan bangunan (Fase A — BE-01..BE-04)."""
 
-from django.test import TestCase
+from unittest.mock import Mock, patch
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -113,6 +116,80 @@ class DamageReportCreateTest(TestCase):
         self.assertEqual(response.status_code, 200)
         ids = [row["id"] for row in response.json()["data"]]
         self.assertEqual(ids, [str(mine.id)])
+
+    @override_settings(SUPABASE_URL="", SUPABASE_SERVICE_KEY="")
+    def test_multipart_foto_valid_tanpa_supabase_tetap_tersimpan(self):
+        """Unggah multipart tanpa konfigurasi storage tidak boleh menggagalkan laporan."""
+        self.client.force_authenticate(self.user)
+        img = SimpleUploadedFile(
+            "damage.jpg",
+            b"\xff\xd8\xff\xe0" + b"\x00" * 32,
+            content_type="image/jpeg",
+        )
+        response = self.client.post(
+            "/api/damage-reports/",
+            {**self.payload, "image": img},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 201, response.content)
+        body = response.json()
+        self.assertEqual(body["data"]["image_url"], "")
+        self.assertIn("Laporan tersimpan tanpa foto", body["message"])
+        self.assertEqual(DamageReport.objects.filter(user=self.user).count(), 1)
+
+    @override_settings(
+        SUPABASE_URL="https://demo.supabase.co",
+        SUPABASE_SERVICE_KEY="svc-key",
+    )
+    def test_multipart_foto_valid_dengan_supabase_menyimpan_image_url(self):
+        """Unggah multipart JPEG valid harus menyimpan URL publik dari Supabase."""
+        self.client.force_authenticate(self.user)
+        img = SimpleUploadedFile(
+            "damage.jpg",
+            b"\xff\xd8\xff\xe0" + b"\x00" * 32,
+            content_type="image/jpeg",
+        )
+        mock_res = Mock(status_code=200, text="ok")
+        with patch(
+            "apps.damage_assessment.services.requests.post",
+            return_value=mock_res,
+        ) as mock_post:
+            response = self.client.post(
+                "/api/damage-reports/",
+                {**self.payload, "image": img},
+                format="multipart",
+            )
+
+        self.assertEqual(response.status_code, 201, response.content)
+        mock_post.assert_called_once()
+        image_url = response.json()["data"]["image_url"]
+        self.assertTrue(
+            image_url.startswith(
+                "https://demo.supabase.co/storage/v1/object/public/damage-reports/damage/"
+            ),
+            image_url,
+        )
+
+    def test_multipart_foto_magic_bytes_palsu_ditolak_aman(self):
+        """Berkas palsu dengan MIME image/jpeg ditolak aman tanpa membuang laporan."""
+        self.client.force_authenticate(self.user)
+        fake_img = SimpleUploadedFile(
+            "fake.jpg",
+            b"not-a-real-jpeg",
+            content_type="image/jpeg",
+        )
+        response = self.client.post(
+            "/api/damage-reports/",
+            {**self.payload, "image": fake_img},
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 201, response.content)
+        body = response.json()
+        self.assertEqual(body["data"]["image_url"], "")
+        self.assertIn("Isi berkas tidak sesuai format JPEG atau PNG.", body["message"])
+        self.assertEqual(DamageReport.objects.filter(user=self.user).count(), 1)
 
 
 class DamageHeatmapTest(TestCase):

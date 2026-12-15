@@ -6,8 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
+import '../../data/damage_classifier_factory.dart';
 import '../../data/damage_report_repository.dart';
-import '../../data/mock_damage_classifier.dart';
 import '../../data/vision_device_service.dart';
 import '../../domain/damage_classifier.dart';
 import '../../domain/models/damage_models.dart';
@@ -65,7 +65,7 @@ class _DamageCameraScreenState extends State<DamageCameraScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _classifier = widget.classifier ?? const MockDamageClassifier();
+    _classifier = widget.classifier ?? DamageClassifierFactory.createDefault();
     _repository = widget.repository ?? DamageReportRepository.instance;
     _deviceService = widget.deviceService ?? DefaultVisionDeviceService.instance;
     _bootstrapCameraAndPermissions();
@@ -575,7 +575,11 @@ class _DamageCameraScreenState extends State<DamageCameraScreen>
                   ),
                 ),
                 Text(
-                  'SIGAP-Vision • Offline Siaga',
+                  _classifier.isSimulation
+                      ? 'SIGAP-Vision • Mode Simulasi'
+                      : _classifier.requiresInternet
+                          ? 'SIGAP-Vision • Online'
+                          : 'SIGAP-Vision • Offline On-Device',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,

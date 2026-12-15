@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import 'package:sigap/core/network/api_client.dart';
 import 'package:sigap/core/network/api_config.dart';
@@ -58,6 +59,19 @@ typedef DamageReportSyncUploader = Future<void> Function(
   Map<String, dynamic> payload,
 );
 
+/// Hasil penyiapan berkas gambar sebelum dikirim melalui multipart upload.
+class PreparedUploadImage {
+  final Uint8List bytes;
+  final String filename;
+  final String mimeType;
+
+  const PreparedUploadImage({
+    required this.bytes,
+    required this.filename,
+    required this.mimeType,
+  });
+}
+
 /// Repository penyimpanan lokal laporan SIGAP-Vision berbasis SQLite (`sqflite`)
 /// dengan salinan berkas foto persisten serta listener auto-sync berbasis
 /// `connectivity_plus`.
@@ -70,6 +84,8 @@ class DamageReportRepository {
   static const String storageKey =
       SqfliteDamageReportStore.legacySharedPrefsKey;
   static const String _imagesDirName = 'sigap_vision_reports';
+  static const int maxUploadImageBytes = 5 * 1024 * 1024; // 5 MB (batas backend)
+  static const int maxUploadImageSidePx = 1600;
 
   static final DamageReportRepository instance = DamageReportRepository();
 
@@ -85,6 +101,7 @@ class DamageReportRepository {
   final Future<List<ConnectivityResult>> Function()? connectivityChecker;
   final Future<String?> Function()? accessTokenProvider;
   final DamageReportSyncUploader? syncUploader;
+  final ApiClient? apiClient;
   final bool autoStartOnUse;
 
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
@@ -99,8 +116,11 @@ class DamageReportRepository {
     this.connectivityChecker,
     this.accessTokenProvider,
     this.syncUploader,
+    this.apiClient,
     this.autoStartOnUse = true,
   }) : _store = localStore ?? ResilientDamageReportStore();
+
+  ApiClient get _httpClient => apiClient ?? ApiClient();
 
   /// Menandakan apakah proses sinkronisasi sedang berlangsung.
   bool get isSyncing => _isSyncing;
@@ -128,6 +148,87 @@ class DamageReportRepository {
       'confidence_score': report.result.confidenceScore ?? 0.0,
       'description': report.result.summary,
     };
+  }
+
+  /// Menyiapkan berkas foto agar memenuhi kontrak unggah backend
+  /// (`image/jpeg` atau `image/png`, ukuran maksimum 5 MB).
+  ///
+  /// Mengembalikan `null` bila berkas tidak ada, kosong, atau gagal dikonversi
+  /// sehingga sinkronisasi tetap mengirim data laporan tanpa menggagalkan alur.
+  static Future<PreparedUploadImage?> prepareImageForUpload(
+    File file, {
+    String reportId = 'damage',
+  }) async {
+    try {
+      if (!await file.exists()) return null;
+      final rawBytes = await file.readAsBytes();
+      if (rawBytes.isEmpty) return null;
+
+      final detectedMime = _detectSupportedUploadMime(rawBytes);
+      if (detectedMime != null && rawBytes.length <= maxUploadImageBytes) {
+        final ext = detectedMime == 'image/png' ? 'png' : 'jpg';
+        return PreparedUploadImage(
+          bytes: rawBytes,
+          filename: '${reportId.isEmpty ? 'damage' : reportId}.$ext',
+          mimeType: detectedMime,
+        );
+      }
+
+      // Konversi / kompresi gambar pada isolate agar UI tidak tersendat.
+      final compressed = await compute(_compressToJpegBytes, rawBytes);
+      if (compressed == null ||
+          compressed.isEmpty ||
+          compressed.length > maxUploadImageBytes) {
+        return null;
+      }
+
+      return PreparedUploadImage(
+        bytes: compressed,
+        filename: '${reportId.isEmpty ? 'damage' : reportId}.jpg',
+        mimeType: 'image/jpeg',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String? _detectSupportedUploadMime(Uint8List bytes) {
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return 'image/jpeg';
+    }
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47) {
+      return 'image/png';
+    }
+    return null;
+  }
+
+  static Uint8List? _compressToJpegBytes(Uint8List rawBytes) {
+    final decoded = img.decodeImage(rawBytes);
+    if (decoded == null) return null;
+
+    var working = img.bakeOrientation(decoded);
+    if (working.width > maxUploadImageSidePx ||
+        working.height > maxUploadImageSidePx) {
+      working = img.copyResize(
+        working,
+        width: working.width >= working.height ? maxUploadImageSidePx : null,
+        height: working.height > working.width ? maxUploadImageSidePx : null,
+        interpolation: img.Interpolation.average,
+      );
+    }
+
+    var encoded = Uint8List.fromList(img.encodeJpg(working, quality: 82));
+    if (encoded.length > maxUploadImageBytes) {
+      encoded = Uint8List.fromList(img.encodeJpg(working, quality: 68));
+    }
+    return encoded;
   }
 
   /// Mengaktifkan listener perubahan konektivitas (`connectivity_plus` v7)
@@ -315,7 +416,7 @@ class DamageReportRepository {
 
     dynamic response;
     try {
-      response = await ApiClient().get(
+      response = await _httpClient.get(
         ApiConfig.myDamageReports,
         requiresAuth: true,
       );
@@ -469,17 +570,57 @@ class DamageReportRepository {
         }
 
         try {
+          String? serverImageUrl;
           if (syncUploader != null) {
             await syncUploader!(report, payload);
           } else {
-            await ApiClient().post(
-              ApiConfig.damageReports,
-              body: payload,
-              requiresAuth: true,
-            );
+            final preparedImage = report.imagePath.isNotEmpty
+                ? await prepareImageForUpload(
+                    File(report.imagePath),
+                    reportId: report.id,
+                  )
+                : null;
+            final dynamic response;
+            if (preparedImage != null) {
+              final fields = payload.map(
+                (key, value) => MapEntry(key, value.toString()),
+              );
+              response = await _httpClient.postMultipart(
+                ApiConfig.damageReports,
+                fieldName: 'image',
+                bytes: preparedImage.bytes,
+                filename: preparedImage.filename,
+                mimeType: preparedImage.mimeType,
+                fields: fields,
+                requiresAuth: true,
+              );
+            } else {
+              response = await _httpClient.post(
+                ApiConfig.damageReports,
+                body: payload,
+                requiresAuth: true,
+              );
+            }
+            if (response is Map<String, dynamic>) {
+              final url = (response['image_url'] as String? ?? '').trim();
+              if (url.isNotEmpty) {
+                serverImageUrl = url;
+              }
+            }
           }
 
-          await _store.markSynced(report.id, DateTime.now());
+          final syncedAt = DateTime.now();
+          if (serverImageUrl != null) {
+            await _store.upsert(
+              report.copyWith(
+                syncStatus: DamageSyncStatus.synced,
+                syncedAt: syncedAt,
+                imageUrl: serverImageUrl,
+              ),
+            );
+          } else {
+            await _store.markSynced(report.id, syncedAt);
+          }
           syncedCount++;
         } on ApiException catch (e) {
           if (e.statusCode == 404) {
