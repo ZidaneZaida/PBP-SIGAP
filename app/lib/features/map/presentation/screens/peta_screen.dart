@@ -18,7 +18,7 @@ import 'package:sigap/features/profile/presentation/screens/profile_screen.dart'
 class PadangMapLocation {
   final String id;
   final String name;
-  final String category; // 'shelter', 'hospital', 'posko', 'tsunami'
+  final String category; // 'shelter', 'hospital', 'tsunami'
   final String typeLabel;
   final String distance;
   final String walkTime;
@@ -91,7 +91,7 @@ class _PetaScreenState extends State<PetaScreen>
 
   // Filter Kategori Aktif
   String _selectedCategory =
-      'shelter'; // 'shelter', 'hospital', 'posko', 'tsunami'
+      'shelter'; // 'shelter', 'hospital', 'tsunami'
   final TextEditingController _searchController = TextEditingController();
 
   // Shelter / Lokasi Terpilih untuk Bottom Sheet Navigasi
@@ -206,34 +206,6 @@ class _PetaScreenState extends State<PetaScreen>
       routeNote: 'Jl. Alang Lawas Koto No. 1.',
       position: LatLng(-0.9515, 100.3650),
       phone: '(0751) 21102',
-    ),
-
-    // ⛺ Posko Darurat
-    PadangMapLocation(
-      id: 'posko_bpbd',
-      name: 'PUSDALOPS BPBD Kota Padang',
-      category: 'posko',
-      typeLabel: 'Pusat Komando Bencana Padang',
-      distance: '2.8 km',
-      walkTime: '35 mnt jalan kaki',
-      elevation: '20 mdpl',
-      capacity: 'Pusat Distribusi Logistik & Radio Komunikasi',
-      routeNote: 'Jl. Bagindo Aziz Chan, Aie Pacah.',
-      position: LatLng(-0.9320, 100.3800),
-      phone: '(0751) 778775',
-    ),
-    PadangMapLocation(
-      id: 'posko_agus_salim',
-      name: 'Posko Lapangan GOR H. Agus Salim',
-      category: 'posko',
-      typeLabel: 'Tenda Pengungsian & Dapur Umum',
-      distance: '1.1 km',
-      walkTime: '13 mnt jalan kaki',
-      elevation: '13 mdpl',
-      capacity: '5.000 jiwa (Tenda Pengungsi)',
-      routeNote: 'Area terbuka luas aman dari reruntuhan gedung tinggi.',
-      position: LatLng(-0.9190, 100.3590),
-      phone: '112',
     ),
   ];
 
@@ -924,14 +896,7 @@ class _PetaScreenState extends State<PetaScreen>
                 ),
                 const SizedBox(width: 8),
 
-                // 3. [⛺ Posko Darurat]
-                _buildFilterChip(
-                  label: '⛺ Posko Darurat',
-                  categoryKey: 'posko',
-                ),
-                const SizedBox(width: 8),
-
-                // 4. [🌊 Zona Tsunami]
+                // 3. [🌊 Zona Tsunami]
                 _buildFilterChip(
                   label: '🌊 Zona Tsunami',
                   categoryKey: 'tsunami',

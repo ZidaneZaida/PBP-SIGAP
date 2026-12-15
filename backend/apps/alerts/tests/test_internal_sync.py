@@ -28,9 +28,9 @@ class InternalSyncTest(TestCase):
     @override_settings(INTERNAL_SYNC_TOKEN=TOKEN)
     @patch("apps.alerts.services.requests.get")
     def test_sinkronisasi_dan_push_hanya_saat_alert_baru(self, mock_get):
-        from apps.alerts.tests.test_alerts import BMKG_PAYLOAD, _FakeResponse
+        from apps.alerts.tests.test_alerts import _FakeResponse, make_bmkg_payload
 
-        mock_get.return_value = _FakeResponse(BMKG_PAYLOAD)
+        mock_get.return_value = _FakeResponse(make_bmkg_payload(minutes_ago=10))
         with patch("apps.alerts.views._push_alert", return_value=1) as push:
             first = self.client.post(URL, **{"HTTP_X_INTERNAL_TOKEN": TOKEN})
             self.assertEqual(first.status_code, 200)

@@ -109,7 +109,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Timer? _goldenTimeTimer;
 
   // Interaktivitas & Status Pengguna
-  bool _isSpeakingTts = false;
   bool _isSirenActive = false;
   /// Prakiraan cuaca Beranda; gagal jaringan menghasilkan null, bukan crash.
   late final _weather = ApiClient()
@@ -118,7 +117,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     debugPrint('Gagal memuat cuaca: $e');
     return null;
   });
-  Timer? _ttsSimulationTimer;
 
   // Animasi pulsing untuk badge darurat
   late AnimationController _pulseController;
@@ -155,7 +153,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     _goldenTimeTimer = null;
     _alertStatusTimer?.cancel();
     _alertStatusTimer = null;
-    _ttsSimulationTimer?.cancel();
     _pulseController.dispose();
     super.dispose();
   }
@@ -179,8 +176,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         _goldenTimeTimer?.cancel();
         _goldenTimeTimer = null;
         _isSirenActive = false;
-        _isSpeakingTts = false;
-        _ttsSimulationTimer?.cancel();
       }
     });
   }
@@ -262,9 +257,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       // diterima sampai penyegaran berikutnya.
       _isSimulated = _isEmergency;
       if (!_isEmergency) {
-        _isSpeakingTts = false;
         _isSirenActive = false;
-        _ttsSimulationTimer?.cancel();
       }
     });
     _syncGoldenTimeTimer(resetDuration: _isEmergency);
@@ -285,71 +278,12 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     );
   }
 
-  /// Naskah "Bacakan" dari data peringatan asli (atau penanda simulasi).
-  String _ttsAlertText() {
-    final alert = _currentAlert;
-    final sumber = _isSimulated || alert == null
-        ? 'Peringatan simulasi, bukan peringatan BMKG.'
-        : 'Peringatan ${alert.sourceName ?? 'BMKG'}: ${alert.title}, '
-            '${alert.affectedArea}.';
-    final tsunami = _hasTsunamiWarning
-        ? 'Berpotensi tsunami. Segera jauhi pantai!'
-        : 'Tidak berpotensi tsunami.';
-    return '🔊 "$sumber $tsunami"';
-  }
-
   void _toggleTsunamiWarning() {
     HapticFeedback.lightImpact();
     setState(() {
       _hasTsunamiWarning = !_hasTsunamiWarning;
     });
     _syncGoldenTimeTimer(resetDuration: _hasTsunamiWarning);
-  }
-
-  void _toggleSpeakAlert() {
-    HapticFeedback.mediumImpact();
-    setState(() {
-      _isSpeakingTts = !_isSpeakingTts;
-    });
-
-    if (_isSpeakingTts) {
-      _ttsSimulationTimer?.cancel();
-      _ttsSimulationTimer = Timer(const Duration(seconds: 6), () {
-        if (mounted) {
-          setState(() {
-            _isSpeakingTts = false;
-          });
-        }
-      });
-
-      ScaffoldMessenger.of(context).clearSnackBars();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFF991B1B),
-          content: Row(
-            children: [
-              const Icon(Icons.volume_up_rounded, color: Colors.white, size: 24),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  _ttsAlertText(),
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          duration: const Duration(seconds: 6),
-        ),
-      );
-    } else {
-      _ttsSimulationTimer?.cancel();
-      ScaffoldMessenger.of(context).clearSnackBars();
-    }
   }
 
   void _triggerSiren() {
@@ -797,58 +731,50 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ),
           ),
 
-          // Pill Toggle State Management (Kondisi Aman vs Kondisi Darurat).
-          // Hanya bisa diketuk pada build demo; di build lain ini indikator
-          // status biasa agar tidak ada pemicu gempa palsu bagi pengguna umum.
-          Tooltip(
-            message: widget.showDemoControls
-                ? 'Uji mode darurat (simulasi pameran)'
-                : (_isEmergency
-                    ? 'Status darurat sedang aktif'
-                    : 'Status Kota Padang saat ini'),
-            child: GestureDetector(
-              onTap: widget.showDemoControls ? _toggleEmergencyState : null,
-              child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: _isEmergency ? const Color(0xFFFEE2E2) : AppColors.mintAccent,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: _isEmergency ? const Color(0xFFEF4444) : const Color(0xFFB7DAC4),
-                  width: 1.2,
+          // Pill Toggle Mode Simulasi hanya muncul pada build demo; di build
+          // rilis dihilangkan agar header tidak menampilkan pill mengambang.
+          if (widget.showDemoControls) ...[
+            Tooltip(
+              message: 'Uji mode darurat (simulasi pameran)',
+              child: GestureDetector(
+                onTap: _toggleEmergencyState,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _isEmergency ? const Color(0xFFFEE2E2) : AppColors.mintAccent,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: _isEmergency ? const Color(0xFFEF4444) : const Color(0xFFB7DAC4),
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: _isEmergency ? const Color(0xFFDC2626) : const Color(0xFF15803D),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _isEmergency ? 'Mode: Simulasi' : 'Beranda',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: _isEmergency ? const Color(0xFF991B1B) : const Color(0xFF065F46),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: _isEmergency ? const Color(0xFFDC2626) : const Color(0xFF15803D),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    _isEmergency
-                        ? (widget.showDemoControls
-                            ? 'Mode: Simulasi'
-                            : 'Mode: Darurat')
-                        : 'Beranda',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: _isEmergency ? const Color(0xFF991B1B) : const Color(0xFF065F46),
-                    ),
-                  ),
-                ],
-              ),
             ),
-            ),
-          ),
-
-          const SizedBox(width: 8),
+            const SizedBox(width: 8),
+          ],
 
           // Pengaturan Icon
           if (_activeBottomNavIndex == 0)
@@ -1014,9 +940,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: Peringatan Dini + Speaker Tombol (🔊 Bacakan) di sudut kartu
+          // Header: Peringatan Dini
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               ScaleTransition(
                 scale: _pulseAnimation,
@@ -1037,45 +962,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                           fontSize: 10.5,
                           fontWeight: FontWeight.w900,
                           color: Colors.white,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Ikon tombol Speaker (🔊 Bacakan) di sudut kartu
-              InkWell(
-                onTap: _toggleSpeakAlert,
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: _isSpeakingTts ? const Color(0xFFDC2626) : Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFDC2626), width: 1.2),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.06),
-                        blurRadius: 4,
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _isSpeakingTts ? Icons.volume_up_rounded : Icons.volume_up_outlined,
-                        color: _isSpeakingTts ? Colors.white : const Color(0xFFDC2626),
-                        size: 15,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '🔊 Bacakan',
-                        style: GoogleFonts.plusJakartaSans(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          color: _isSpeakingTts ? Colors.white : const Color(0xFFDC2626),
                         ),
                       ),
                     ],
@@ -1170,12 +1056,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Icon(
-                    Icons.touch_app_outlined,
-                    size: 16,
-                    color: Colors.white.withValues(alpha: 0.8),
-                  ),
+                  if (widget.showDemoControls) ...[
+                    const SizedBox(width: 8),
+                    Icon(
+                      Icons.touch_app_outlined,
+                      size: 16,
+                      color: Colors.white.withValues(alpha: 0.8),
+                    ),
+                  ],
                 ],
               ),
             ),

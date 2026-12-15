@@ -20,6 +20,7 @@ from apps.alerts.serializers import (
     AlertWriteSerializer,
 )
 from apps.alerts.services import (
+    active_alerts_queryset,
     is_emergency_alert,
     latest_active_alert,
     sync_bmkg_alerts,
@@ -44,7 +45,9 @@ class AlertListView(ListAPIView):
         params = self.request.query_params
 
         status = params.get("status", "active")
-        if status != "all":
+        if status == "active":
+            qs = active_alerts_queryset()
+        elif status != "all":
             qs = qs.filter(status=status)
         if dtype := params.get("disaster_type"):
             qs = qs.filter(disaster_type=dtype)
