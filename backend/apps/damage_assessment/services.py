@@ -1,21 +1,14 @@
 """Layanan laporan kerusakan: unggah foto + agregasi heatmap."""
 
-import logging
 import uuid
 
-import requests
 from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Count, Max
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
 
+from apps.common.storage import upload_public_object, validate_image_upload
 from apps.damage_assessment.models import DamageReport
-
-logger = logging.getLogger(__name__)
-
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
-ALLOWED_IMAGE_TYPES = {"image/jpeg": "jpg", "image/png": "png"}
 
 # Sisi grid agregasi heatmap dalam derajat. ~0.005 deg ≈ 550 m, mendekati
 # skala satu kelurahan di Padang tanpa perlu data batas wilayah.
@@ -32,62 +25,25 @@ def flush_heatmap_cache() -> None:
     cache.delete(HEATMAP_CACHE_KEY)
 
 
-def _has_valid_image_magic(content_type: str, raw_bytes: bytes) -> bool:
-    """Verifikasi magic bytes berkas gambar sesuai MIME tipe tanpa Pillow."""
-    if content_type == "image/jpeg":
-        return raw_bytes.startswith(b"\xff\xd8\xff")
-    if content_type == "image/png":
-        return raw_bytes.startswith(b"\x89PNG\r\n\x1a\n")
-    return False
-
-
 def upload_damage_photo(report: DamageReport, uploaded_file) -> str:
-    """Unggah foto kerusakan ke Supabase Storage dan kembalikan URL publiknya.
+    """Unggah foto kerusakan ke Neon S3/Supabase dan kembalikan URL publiknya.
 
     Melempar ``ValidationError`` bila format/ukuran tidak sah atau storage belum
     dikonfigurasi. Pemanggil boleh mengabaikan kegagalan unggah: laporan tetap
     tersimpan tanpa foto (``image_url`` kosong).
     """
-    content_type = uploaded_file.content_type
-    if content_type not in ALLOWED_IMAGE_TYPES:
-        raise ValidationError({"image": ["Format harus JPEG atau PNG."]})
-    if uploaded_file.size > MAX_IMAGE_BYTES:
-        raise ValidationError({"image": ["Ukuran maksimum 5 MB."]})
-
-    raw_bytes = uploaded_file.read()
-    if len(raw_bytes) > MAX_IMAGE_BYTES:
-        raise ValidationError({"image": ["Ukuran maksimum 5 MB."]})
-    if not _has_valid_image_magic(content_type, raw_bytes):
-        raise ValidationError(
-            {"image": ["Isi berkas tidak sesuai format JPEG atau PNG."]}
-        )
-
-    if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_KEY:
-        raise ValidationError("Penyimpanan foto belum dikonfigurasi.")
-
-    ext = ALLOWED_IMAGE_TYPES[content_type]
-    path = f"damage/{report.user_id}/{report.id}-{uuid.uuid4().hex[:8]}.{ext}"
-    bucket = settings.SUPABASE_BUCKET_DAMAGE
-    base = settings.SUPABASE_URL.rstrip("/")
-    response = requests.post(
-        f"{base}/storage/v1/object/{bucket}/{path}",
-        headers={
-            "Authorization": f"Bearer {settings.SUPABASE_SERVICE_KEY}",
-            "Content-Type": content_type,
-            "x-upsert": "true",
-        },
-        data=raw_bytes,
-        timeout=15,
+    raw_bytes, content_type, ext = validate_image_upload(
+        uploaded_file, field_name="image"
     )
-    if response.status_code >= 400:
-        logger.error(
-            "Upload foto kerusakan gagal: %s %s",
-            response.status_code,
-            response.text[:200],
-        )
-        raise ValidationError("Gagal mengunggah foto. Coba lagi.")
-
-    return f"{base}/storage/v1/object/public/{bucket}/{path}"
+    key = f"damage/{report.user_id}/{report.id}-{uuid.uuid4().hex[:8]}.{ext}"
+    return upload_public_object(
+        s3_bucket=settings.S3_BUCKET_DAMAGE,
+        supabase_bucket=settings.SUPABASE_BUCKET_DAMAGE,
+        key=key,
+        data=raw_bytes,
+        content_type=content_type,
+        label="foto kerusakan",
+    )
 
 
 def heatmap_points(*, include_pending: bool = False) -> list[dict]:
