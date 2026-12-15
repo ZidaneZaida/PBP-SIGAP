@@ -17,4 +17,9 @@ class AppFlags {
   /// Label pita yang wajib terlihat selama mode darurat berasal dari simulasi.
   static const String simulationBannerText =
       'MODE SIMULASI — BUKAN PERINGATAN BMKG ASLI';
+
+  /// Menggunakan [MockDamageClassifier] untuk demo/pengujian UI SIGAP-Vision
+  /// sebelum berkas model `.tflite` dipasang. Default `false` (on-device TFLite).
+  static const bool useVisionMock =
+      bool.fromEnvironment('VISION_USE_MOCK', defaultValue: false);
 }

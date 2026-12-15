@@ -5,9 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
+import '../../data/damage_classifier_factory.dart';
 import '../../data/damage_report_repository.dart';
 import '../../data/image_quality_validator.dart';
-import '../../data/mock_damage_classifier.dart';
 import '../../data/vision_device_service.dart';
 import '../../domain/damage_classifier.dart';
 import '../../domain/models/damage_models.dart';
@@ -56,13 +56,15 @@ class _DamageAnalysisScreenState extends State<DamageAnalysisScreen>
   bool _isCancelled = false;
   bool _isFailed = false;
   bool _isOfflineError = false;
+  bool _isGuidanceWarning = false;
+  String? _errorCode;
   String? _errorTitle;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _classifier = widget.classifier ?? const MockDamageClassifier();
+    _classifier = widget.classifier ?? DamageClassifierFactory.createDefault();
     _repository = widget.repository ?? DamageReportRepository.instance;
     _deviceService = widget.deviceService ?? DefaultVisionDeviceService.instance;
     _pulseController = AnimationController(
@@ -91,6 +93,8 @@ class _DamageAnalysisScreenState extends State<DamageAnalysisScreen>
       _isCancelled = false;
       _isFailed = false;
       _isOfflineError = false;
+      _isGuidanceWarning = false;
+      _errorCode = null;
       _errorTitle = null;
       _errorMessage = null;
       _currentStep = DamageAnalysisStep.photoSelected;
@@ -154,11 +158,10 @@ class _DamageAnalysisScreenState extends State<DamageAnalysisScreen>
       setState(() {
         _isFailed = true;
         _isOfflineError = e.isOfflineError;
-        _errorTitle = e.isOfflineError
-            ? 'Koneksi Internet Diperlukan'
-            : e.isTimeout
-                ? 'Waktu Analisis Habis'
-                : 'Analisis Gagal Diproses';
+        _errorCode = e.code;
+        _isGuidanceWarning =
+            e.code == 'NOT_A_BUILDING' || e.code == 'LOW_CONFIDENCE';
+        _errorTitle = _resolveErrorTitle(e);
         _errorMessage = e.message;
       });
     } catch (_) {
@@ -167,10 +170,29 @@ class _DamageAnalysisScreenState extends State<DamageAnalysisScreen>
       setState(() {
         _isFailed = true;
         _isOfflineError = false;
+        _isGuidanceWarning = false;
+        _errorCode = 'UNKNOWN';
         _errorTitle = 'Terjadi Kendala Analisis';
         _errorMessage =
             'Foto tidak dapat dianalisis saat ini. Silakan coba lagi atau pilih foto bangunan yang lain.';
       });
+    }
+  }
+
+  /// Menentukan judul yang ramah pengguna berdasarkan kode kesalahan classifier.
+  String _resolveErrorTitle(DamageClassifierException e) {
+    if (e.isOfflineError) return 'Koneksi Internet Diperlukan';
+    if (e.isTimeout) return 'Waktu Analisis Habis';
+    switch (e.code) {
+      case 'NOT_A_BUILDING':
+        return 'Objek Bukan Bangunan';
+      case 'LOW_CONFIDENCE':
+        return 'Hasil Belum Cukup Meyakinkan';
+      case 'MODEL_NOT_INSTALLED':
+      case 'PLATFORM_UNSUPPORTED':
+        return 'Model On-Device Belum Tersedia';
+      default:
+        return 'Analisis Gagal Diproses';
     }
   }
 
@@ -418,6 +440,18 @@ class _DamageAnalysisScreenState extends State<DamageAnalysisScreen>
   }
 
   Widget _buildErrorView() {
+    final isWarningStyle = _isOfflineError || _isGuidanceWarning;
+    final IconData errorIcon;
+    if (_isOfflineError) {
+      errorIcon = Icons.wifi_off_rounded;
+    } else if (_errorCode == 'NOT_A_BUILDING') {
+      errorIcon = Icons.center_focus_weak_rounded;
+    } else if (_errorCode == 'LOW_CONFIDENCE') {
+      errorIcon = Icons.help_outline_rounded;
+    } else {
+      errorIcon = Icons.error_outline_rounded;
+    }
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -425,7 +459,7 @@ class _DamageAnalysisScreenState extends State<DamageAnalysisScreen>
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: _isOfflineError
+          color: isWarningStyle
               ? const Color(0xFFFDE68A)
               : const Color(0xFFFECACA),
           width: 1.5,
@@ -437,16 +471,14 @@ class _DamageAnalysisScreenState extends State<DamageAnalysisScreen>
             width: 64,
             height: 64,
             decoration: BoxDecoration(
-              color: _isOfflineError
+              color: isWarningStyle
                   ? const Color(0xFFFFFBEB)
                   : const Color(0xFFFEF2F2),
               shape: BoxShape.circle,
             ),
             child: Icon(
-              _isOfflineError
-                  ? Icons.wifi_off_rounded
-                  : Icons.error_outline_rounded,
-              color: _isOfflineError
+              errorIcon,
+              color: isWarningStyle
                   ? const Color(0xFFD97706)
                   : AppColors.alertAwas,
               size: 34,

@@ -1,0 +1,4 @@
+minor
+shear_crack
+rebar_spalling
+not_building

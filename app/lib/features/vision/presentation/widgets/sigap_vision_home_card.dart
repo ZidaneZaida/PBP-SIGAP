@@ -3,7 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
+import '../../data/damage_classifier_factory.dart';
 import '../../data/damage_report_repository.dart';
+import '../../domain/damage_classifier.dart';
 import '../../domain/models/damage_models.dart';
 import '../screens/damage_history_screen.dart';
 import '../screens/sigap_vision_screen.dart';
@@ -15,11 +17,13 @@ import '../screens/sigap_vision_screen.dart';
 class SigapVisionHomeCard extends StatefulWidget {
   final VoidCallback? onStartScan;
   final VoidCallback? onOpenHistory;
+  final DamageClassifier? classifier;
 
   const SigapVisionHomeCard({
     super.key,
     this.onStartScan,
     this.onOpenHistory,
+    this.classifier,
   });
 
   @override
@@ -56,6 +60,13 @@ class _SigapVisionHomeCardState extends State<SigapVisionHomeCard> {
     Navigator.of(context).push(
       SigapRoutes.slideRight(const DamageHistoryScreen()),
     );
+  }
+
+  String get _badgeLabel {
+    final active = widget.classifier ?? DamageClassifierFactory.createDefault();
+    if (active.isSimulation) return 'MODE SIMULASI • OFFLINE';
+    if (active.requiresInternet) return 'ONLINE • BUTUH INTERNET';
+    return 'ON-DEVICE AI • OFFLINE SIAGA';
   }
 
   @override
@@ -129,7 +140,7 @@ class _SigapVisionHomeCardState extends State<SigapVisionHomeCard> {
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
-                              'FITUR BARU • OFFLINE SIAGA',
+                              _badgeLabel,
                               style: GoogleFonts.plusJakartaSans(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w800,

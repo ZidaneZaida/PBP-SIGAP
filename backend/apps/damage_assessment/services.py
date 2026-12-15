@@ -32,6 +32,15 @@ def flush_heatmap_cache() -> None:
     cache.delete(HEATMAP_CACHE_KEY)
 
 
+def _has_valid_image_magic(content_type: str, raw_bytes: bytes) -> bool:
+    """Verifikasi magic bytes berkas gambar sesuai MIME tipe tanpa Pillow."""
+    if content_type == "image/jpeg":
+        return raw_bytes.startswith(b"\xff\xd8\xff")
+    if content_type == "image/png":
+        return raw_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+    return False
+
+
 def upload_damage_photo(report: DamageReport, uploaded_file) -> str:
     """Unggah foto kerusakan ke Supabase Storage dan kembalikan URL publiknya.
 
@@ -39,14 +48,22 @@ def upload_damage_photo(report: DamageReport, uploaded_file) -> str:
     dikonfigurasi. Pemanggil boleh mengabaikan kegagalan unggah: laporan tetap
     tersimpan tanpa foto (``image_url`` kosong).
     """
-    if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_KEY:
-        raise ValidationError("Penyimpanan foto belum dikonfigurasi.")
-
     content_type = uploaded_file.content_type
     if content_type not in ALLOWED_IMAGE_TYPES:
         raise ValidationError({"image": ["Format harus JPEG atau PNG."]})
     if uploaded_file.size > MAX_IMAGE_BYTES:
         raise ValidationError({"image": ["Ukuran maksimum 5 MB."]})
+
+    raw_bytes = uploaded_file.read()
+    if len(raw_bytes) > MAX_IMAGE_BYTES:
+        raise ValidationError({"image": ["Ukuran maksimum 5 MB."]})
+    if not _has_valid_image_magic(content_type, raw_bytes):
+        raise ValidationError(
+            {"image": ["Isi berkas tidak sesuai format JPEG atau PNG."]}
+        )
+
+    if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_KEY:
+        raise ValidationError("Penyimpanan foto belum dikonfigurasi.")
 
     ext = ALLOWED_IMAGE_TYPES[content_type]
     path = f"damage/{report.user_id}/{report.id}-{uuid.uuid4().hex[:8]}.{ext}"
@@ -59,7 +76,7 @@ def upload_damage_photo(report: DamageReport, uploaded_file) -> str:
             "Content-Type": content_type,
             "x-upsert": "true",
         },
-        data=uploaded_file.read(),
+        data=raw_bytes,
         timeout=15,
     )
     if response.status_code >= 400:

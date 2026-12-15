@@ -1,0 +1,182 @@
+{
+  "model_version": "1.0.0",
+  "architecture": "MobileNetV3Small",
+  "input_size": 224,
+  "normalization": "minus1_1",
+  "confidence_threshold": 0.65,
+  "damage_alert_threshold": 0.5,
+  "margin_threshold": 0.12,
+  "not_building_threshold": 0.45,
+  "classes": [
+    "minor",
+    "shear_crack",
+    "rebar_spalling",
+    "not_building"
+  ],
+  "exported_at_utc": "2026-12-15T06:41:20.272227+00:00",
+  "product_limitations": "Hasil \"minor\" berarti \"tidak terlihat tanda serius di foto ini\", bukan jaminan aman. Aplikasi bukan pengganti penilaian insinyur struktur.",
+  "metrics": {
+    "validation": {
+      "empty": false,
+      "split": "validation",
+      "total": 644,
+      "accuracy": 0.9114906832298136,
+      "macro_f1": 0.9003699316055263,
+      "per_class": {
+        "minor": {
+          "precision": 0.8359375,
+          "recall": 0.7753623188405797,
+          "f1": 0.8045112781954887,
+          "support": 138
+        },
+        "shear_crack": {
+          "precision": 0.7960526315789473,
+          "recall": 0.8832116788321168,
+          "f1": 0.8373702422145328,
+          "support": 137
+        },
+        "rebar_spalling": {
+          "precision": 0.9615384615384616,
+          "recall": 1.0,
+          "f1": 0.9803921568627451,
+          "support": 100
+        },
+        "not_building": {
+          "precision": 0.9961538461538462,
+          "recall": 0.9628252788104089,
+          "f1": 0.9792060491493384,
+          "support": 269
+        }
+      },
+      "confusion_matrix": [
+        [
+          107,
+          30,
+          0,
+          1
+        ],
+        [
+          16,
+          121,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          100,
+          0
+        ],
+        [
+          5,
+          1,
+          4,
+          259
+        ]
+      ],
+      "serious_false_negatives": {
+        "rebar_spalling_predicted_as_minor": 0,
+        "shear_crack_predicted_as_minor": 16
+      }
+    },
+    "test_source": {
+      "empty": false,
+      "split": "test_source",
+      "total": 308,
+      "accuracy": 0.8636363636363636,
+      "macro_f1": 0.8674704510952072,
+      "per_class": {
+        "minor": {
+          "precision": 0.7093023255813954,
+          "recall": 0.8356164383561644,
+          "f1": 0.7672955974842768,
+          "support": 73
+        },
+        "shear_crack": {
+          "precision": 0.8333333333333334,
+          "recall": 0.821917808219178,
+          "f1": 0.8275862068965517,
+          "support": 73
+        },
+        "rebar_spalling": {
+          "precision": 0.9259259259259259,
+          "recall": 1.0,
+          "f1": 0.9615384615384616,
+          "support": 50
+        },
+        "not_building": {
+          "precision": 0.9895833333333334,
+          "recall": 0.8482142857142857,
+          "f1": 0.9134615384615384,
+          "support": 112
+        }
+      },
+      "confusion_matrix": [
+        [
+          61,
+          11,
+          0,
+          1
+        ],
+        [
+          11,
+          60,
+          2,
+          0
+        ],
+        [
+          0,
+          0,
+          50,
+          0
+        ],
+        [
+          14,
+          1,
+          2,
+          95
+        ]
+      ],
+      "serious_false_negatives": {
+        "rebar_spalling_predicted_as_minor": 0,
+        "shear_crack_predicted_as_minor": 11
+      }
+    },
+    "local_test": {}
+  },
+  "tflite_comparison": {
+    "float16": {
+      "file": "sigap_vision_v1_float16.tflite",
+      "size_mb": 1.861,
+      "input_dtype": "<class 'numpy.float32'>",
+      "output_dtype": "<class 'numpy.float32'>",
+      "accuracy": 0.8636,
+      "rebar_spalling_recall": 1.0,
+      "shear_crack_recall": 0.8219,
+      "avg_latency_ms": 3.36
+    },
+    "int8": {
+      "file": "sigap_vision_v1_int8.tflite",
+      "size_mb": 1.185,
+      "input_dtype": "<class 'numpy.int8'>",
+      "output_dtype": "<class 'numpy.int8'>",
+      "accuracy": 0.6331,
+      "rebar_spalling_recall": 0.28,
+      "shear_crack_recall": 0.4247,
+      "avg_latency_ms": 8.65
+    },
+    "export_details": {
+      "float16": {
+        "path": "/content/sigap_vision_work/outputs/sigap_vision_v1_float16.tflite",
+        "size_bytes": 1951548,
+        "size_mb": 1.861
+      },
+      "int8": {
+        "path": "/content/sigap_vision_work/outputs/sigap_vision_v1_int8.tflite",
+        "size_bytes": 1242112,
+        "size_mb": 1.185,
+        "full_int8_io": true
+      }
+    }
+  }
+}

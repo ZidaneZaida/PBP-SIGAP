@@ -115,11 +115,14 @@ enum DamageCategory {
     switch (normalized) {
       case 'sedang':
       case 'moderate':
+      case 'shear_crack':
+      case 'damaged':
       case 'crack_structural_wall':
         return DamageCategory.sedang;
       case 'berat':
       case 'severe':
       case 'critical':
+      case 'rebar_spalling':
       case 'severe_column_failure':
         return DamageCategory.berat;
       case 'ringan':
@@ -588,11 +591,14 @@ class DamageScanReport {
         confidenceScore: (json['confidence_score'] as num?)?.toDouble(),
         summary: json['description'] as String? ?? '',
         recommendations: const [],
-        // Verifikasi petugas BPBD bukan hasil AI, jadi bukan simulasi.
-        isSimulation: verified == null,
+        // Laporan yang tersimpan di server berasal dari analisis perangkat nyata
+        // (bukan simulasi) maupun keputusan verifikasi petugas BPBD.
+        isSimulation: false,
         classifierName: verified == true
             ? 'Terverifikasi Petugas BPBD'
-            : 'Classifier On-Device',
+            : verified == false
+                ? 'Ditolak Petugas BPBD'
+                : 'SIGAP-Vision On-Device (Menunggu Verifikasi)',
         analyzedAt: createdAt,
       ),
       syncStatus: DamageSyncStatus.synced,

@@ -22,7 +22,7 @@ class DamageReportSerializer(serializers.ModelSerializer):
     `multipart/form-data` dengan field `image` yang diunggah ke object storage.
     """
 
-    image = serializers.ImageField(write_only=True, required=False)
+    image = serializers.FileField(write_only=True, required=False)
     image_url = serializers.URLField(read_only=True)
     damage_level_display = serializers.CharField(
         source="get_damage_level_display", read_only=True
@@ -54,6 +54,11 @@ class DamageReportSerializer(serializers.ModelSerializer):
             "created_at",
         ]
         read_only_fields = ["id", "is_verified_by_officer", "created_at"]
+
+    def create(self, validated_data):
+        """Buang field unggahan `image` non-model sebelum menyimpan laporan."""
+        validated_data.pop("image", None)
+        return super().create(validated_data)
 
     def validate_confidence_score(self, value):
         """Skor harus berupa probabilitas 0..1, bukan persentase 0..100."""
