@@ -26,7 +26,7 @@ import '../../../dashboard/presentation/screens/dashboard_screen.dart';
 /// - Pengecekan GPS (fallback: lanjut tanpa lokasi)
 /// - Pengecekan peringatan BMKG/BPBD (fallback: data terakhir & larangan klaim aman)
 /// - Penentuan tujuan otomatis:
-///   * Jika darurat aktif valid -> langsung buka Beranda Mode Darurat tanpa login + TTS Bahasa Indonesia
+///   * Jika darurat aktif valid -> langsung buka Beranda Mode Darurat tanpa login
 ///   * Jika normal & sudah login -> buka Beranda
 ///   * Jika normal & belum login -> buka halaman Onboarding / Register
 /// Begitu loading selesai, halaman otomatis berpindah sendiri tanpa ada tombol di layar.
@@ -69,7 +69,6 @@ class _SplashScreenState extends State<SplashScreen>
 
   // Hasil pengecekan latar belakang
   bool _isEmergencyActive = false;
-  String _ttsSpeechText = '';
   bool _hasNavigated = false;
   final List<Timer> _activeTimers = [];
   Timer? _watchdogTimer;
@@ -184,10 +183,6 @@ class _SplashScreenState extends State<SplashScreen>
             .timeout(const Duration(milliseconds: 1500));
         if (status.available && status.isEmergency) {
           _isEmergencyActive = true;
-          final alert = status.alert;
-          _ttsSpeechText = alert == null
-              ? 'Peringatan darurat aktif untuk Kota Padang. Harap segera menuju shelter terdekat.'
-              : 'Peringatan dari ${alert.sourceName ?? 'BMKG'}: ${alert.title} di ${alert.affectedArea}. Harap segera amankan diri dan menuju tempat evakuasi terdekat!';
         }
       }
 
@@ -211,8 +206,6 @@ class _SplashScreenState extends State<SplashScreen>
       // 3. Peringatan simulasi pameran selalu menang atas data jaringan.
       if (widget.simulateEmergency == true) {
         _isEmergencyActive = true;
-        _ttsSpeechText = 'Peringatan simulasi pameran: gempa Magnitudo 5.8 di Barat Daya Kota Padang. '
-            'Ini BUKAN peringatan resmi BMKG. Waspadai gempa susulan dan segera menuju shelter terdekat.';
       } else if (!isOnline) {
         // Tanpa jaringan dan tanpa status darurat yang terkonfirmasi: jangan
         // mengklaim kondisi aman.
@@ -253,15 +246,12 @@ class _SplashScreenState extends State<SplashScreen>
       );
     });
 
-    // 1. Kondisi Darurat Aktif: Langsung buka Beranda Darurat tanpa login + aktifkan TTS
+    // 1. Kondisi Darurat Aktif: Langsung buka Beranda Darurat tanpa login
     if (_isEmergencyActive) {
       try {
         HapticFeedback.heavyImpact();
         SystemSound.play(SystemSoundType.alert);
       } catch (_) {}
-
-      final scaffoldMessenger = ScaffoldMessenger.maybeOf(context);
-      final speechText = _ttsSpeechText;
 
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
@@ -274,67 +264,6 @@ class _SplashScreenState extends State<SplashScreen>
           transitionDuration: const Duration(milliseconds: 400),
         ),
       );
-
-      // Tampilkan notifikasi suara TTS Bahasa Indonesia di Beranda secara aman
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (scaffoldMessenger != null &&
-            scaffoldMessenger.mounted &&
-            speechText.isNotEmpty) {
-          scaffoldMessenger.showSnackBar(
-            SnackBar(
-              duration: const Duration(seconds: 8),
-              backgroundColor: AppColors.alertRust,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              content: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(6),
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.volume_up_rounded,
-                      color: AppColors.alertRust,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'TTS SUARA BAHASA INDONESIA AKTIF',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          speechText,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 11.5,
-                            color: Colors.white.withValues(alpha: 0.95),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-      });
       return;
     }
 

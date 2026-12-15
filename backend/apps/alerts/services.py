@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 import requests
 from django.conf import settings
 from django.core.cache import cache
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.alerts.models import Alert, Source
@@ -15,6 +16,8 @@ logger = logging.getLogger(__name__)
 
 CACHE_KEY = "bmkg:gempadirasakan"
 BMKG_SOURCE_NAME = "BMKG"
+EARTHQUAKE_EMERGENCY_HOURS = 2
+DEFAULT_MANUAL_ALERT_HOURS = 6
 
 
 def bmkg_source():
@@ -95,12 +98,16 @@ def fetch_bmkg_earthquakes(force=False):
     return parsed
 
 
-def sync_bmkg_alerts(alert_magnitude=5.0, expire_hours=3):
+def sync_bmkg_alerts(
+    alert_magnitude=5.0,
+    expire_hours=EARTHQUAKE_EMERGENCY_HOURS,
+):
     """Simpan gempa BMKG yang belum ada. Mengembalikan (created, skipped).
 
-    Gempa berkekuatan >= ``alert_magnitude`` langsung diberi ``expires_at``
-    supaya aplikasi berhenti dalam mode darurat setelah gempa lama; gempa di
-    bawah ambang tetap dicatat untuk riwayat tetapi tidak memicu mode darurat.
+    Gempa berkekuatan >= ``alert_magnitude`` diberi ``expires_at`` berjangkar ke
+    ``bmkg_datetime`` (bukan waktu sinkronisasi) sehingga gempa lama tidak
+    pernah memicu mode darurat; gempa di bawah ambang atau sudah lewat jendela
+    langsung disimpan sebagai ``EXPIRED`` untuk riwayat.
     """
     source = bmkg_source()
     now = timezone.now()
@@ -112,6 +119,10 @@ def sync_bmkg_alerts(alert_magnitude=5.0, expire_hours=3):
             continue
         magnitude = row["magnitude"]
         is_major = magnitude is not None and magnitude >= alert_magnitude
+        expires_at = (
+            row["bmkg_datetime"] + timedelta(hours=expire_hours) if is_major else None
+        )
+        is_still_active = bool(is_major and expires_at is not None and expires_at > now)
         _, was_created = Alert.objects.get_or_create(
             source=source,
             bmkg_datetime=row["bmkg_datetime"],
@@ -128,11 +139,11 @@ def sync_bmkg_alerts(alert_magnitude=5.0, expire_hours=3):
                 "magnitude": row["magnitude"],
                 "depth_km": int(row["depth_km"]) if row["depth_km"] else None,
                 "felt_description": row["felt_description"],
-                "status": Alert.Status.ACTIVE,
-                "published_at": row["bmkg_datetime"],
-                "expires_at": (
-                    now + timedelta(hours=expire_hours) if is_major else None
+                "status": (
+                    Alert.Status.ACTIVE if is_still_active else Alert.Status.EXPIRED
                 ),
+                "published_at": row["bmkg_datetime"],
+                "expires_at": expires_at,
                 "is_from_bmkg": True,
                 "source_reference_url": "https://data.bmkg.go.id/gempabumi/",
             },
@@ -145,34 +156,59 @@ def sync_bmkg_alerts(alert_magnitude=5.0, expire_hours=3):
     return created, skipped
 
 
-def latest_active_alert():
-    """Peringatan aktif yang paling baru dan belum kedaluwarsa.
-
-    Gempa kecil dari BMKG disimpan tanpa ``expires_at`` sehingga ikut aktif di
-    riwayat, tetapi pemanggil mode darurat wajib menyaring kekuatan gempa
-    sendiri (lihat ``is_emergency_alert``).
-    """
-    now = timezone.now()
+def active_alerts_queryset(
+    now=None,
+    max_earthquake_hours=EARTHQUAKE_EMERGENCY_HOURS,
+):
+    """Query peringatan yang benar-benar masih aktif dan belum melewati jendela darurat."""
+    now = now or timezone.now()
+    eq_cutoff = now - timedelta(hours=max_earthquake_hours)
+    manual_cutoff = now - timedelta(hours=DEFAULT_MANUAL_ALERT_HOURS)
     return (
         Alert.objects.filter(status=Alert.Status.ACTIVE)
-        .exclude(expires_at__lt=now)
         .select_related("source")
-        .order_by("-published_at")
-        .first()
+        .exclude(expires_at__lte=now)
+        .exclude(
+            Q(
+                disaster_type=Alert.DisasterType.EARTHQUAKE,
+                published_at__lt=eq_cutoff,
+            )
+        )
+        .exclude(Q(expires_at__isnull=True, published_at__lt=manual_cutoff))
     )
 
 
-def is_emergency_alert(alert, alert_magnitude=5.0):
+def latest_active_alert():
+    """Peringatan aktif yang paling baru dan masih dalam jendela berlaku."""
+    return active_alerts_queryset().order_by("-published_at").first()
+
+
+def is_emergency_alert(
+    alert,
+    alert_magnitude=5.0,
+    max_earthquake_hours=EARTHQUAKE_EMERGENCY_HOURS,
+):
     """True bila peringatan layak memicu mode darurat di aplikasi.
 
-    Gempa dari BMKG hanya memicu mode darurat bila >= ambang magnitudo;
-    peringatan manual petugas (gempa/tsunami) selalu dianggap darurat.
+    Gempa hanya memicu mode darurat selama ``max_earthquake_hours`` jam sejak
+    kejadian; gempa BMKG juga wajib >= ``alert_magnitude``.
     """
     if alert is None or alert.status != Alert.Status.ACTIVE:
         return False
-    if alert.disaster_type != Alert.DisasterType.EARTHQUAKE or not alert.is_from_bmkg:
+    now = timezone.now()
+    if alert.expires_at is not None and alert.expires_at <= now:
+        return False
+    if alert.disaster_type == Alert.DisasterType.EARTHQUAKE:
+        if alert.published_at < now - timedelta(hours=max_earthquake_hours):
+            return False
+        if alert.is_from_bmkg:
+            return alert.magnitude is not None and alert.magnitude >= alert_magnitude
         return True
-    return alert.magnitude is not None and alert.magnitude >= alert_magnitude
+    if alert.expires_at is None and alert.published_at < now - timedelta(
+        hours=DEFAULT_MANUAL_ALERT_HOURS
+    ):
+        return False
+    return True
 
 
 def expire_stale_alerts():

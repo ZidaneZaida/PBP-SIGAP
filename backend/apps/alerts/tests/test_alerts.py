@@ -8,35 +8,39 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import User
 from apps.alerts.models import Alert
-from apps.alerts.services import latest_active_alert
+from apps.alerts.services import is_emergency_alert, latest_active_alert
 
-BMKG_PAYLOAD = {
-    "Infogempa": {
-        "gempa": [
-            {
-                "Tanggal": "01 Nov 2026",
-                "Jam": "12:38:59 WIB",
-                "DateTime": "2026-11-01T05:38:59+00:00",
-                "Coordinates": "-0.95,100.35",
-                "Magnitude": "5.8",
-                "Kedalaman": "10 km",
-                "Wilayah": "24 km Barat Daya Kota Padang",
-                "Potensi": "Tidak berpotensi tsunami",
-                "Dirasakan": "III-IV Padang",
-            },
-            {
-                "Tanggal": "01 Nov 2026",
-                "Jam": "10:00:00 WIB",
-                "DateTime": "2026-11-01T03:00:00+00:00",
-                "Coordinates": "4.79,96.20",
-                "Magnitude": "4.1",
-                "Kedalaman": "6 km",
-                "Wilayah": "Pidie Jaya, Aceh",
-                "Dirasakan": "",
-            },
-        ]
+
+def make_bmkg_payload(minutes_ago=10, magnitude="5.8"):
+    """Buat payload BMKG sintetis relatif terhadap waktu sekarang."""
+    dt = (timezone.now() - timedelta(minutes=minutes_ago)).isoformat()
+    return {
+        "Infogempa": {
+            "gempa": [
+                {
+                    "Tanggal": "Hari ini",
+                    "Jam": "12:38:59 WIB",
+                    "DateTime": dt,
+                    "Coordinates": "-0.95,100.35",
+                    "Magnitude": str(magnitude),
+                    "Kedalaman": "10 km",
+                    "Wilayah": "24 km Barat Daya Kota Padang",
+                    "Potensi": "Tidak berpotensi tsunami",
+                    "Dirasakan": "III-IV Padang",
+                },
+                {
+                    "Tanggal": "Hari ini",
+                    "Jam": "10:00:00 WIB",
+                    "DateTime": (timezone.now() - timedelta(hours=2)).isoformat(),
+                    "Coordinates": "4.79,96.20",
+                    "Magnitude": "4.1",
+                    "Kedalaman": "6 km",
+                    "Wilayah": "Pidie Jaya, Aceh",
+                    "Dirasakan": "",
+                },
+            ]
+        }
     }
-}
 
 
 class _FakeResponse:
@@ -57,7 +61,7 @@ class AlertSyncTest(TestCase):
 
     @patch("apps.alerts.services.requests.get")
     def test_gempa_besar_memicu_mode_darurat(self, mock_get):
-        mock_get.return_value = _FakeResponse(BMKG_PAYLOAD)
+        mock_get.return_value = _FakeResponse(make_bmkg_payload(minutes_ago=10))
         response = self.client.get("/api/alerts/latest/")
         body = response.json()["data"]
         self.assertTrue(body["is_emergency"])
@@ -65,25 +69,46 @@ class AlertSyncTest(TestCase):
 
     @patch("apps.alerts.services.requests.get")
     def test_gempa_kecil_tidak_memicu_mode_darurat(self, mock_get):
-        payload = {
-            "Infogempa": {
-                "gempa": [
-                    {
-                        "DateTime": "2026-11-02T05:38:59+00:00",
-                        "Coordinates": "-0.95,100.35",
-                        "Magnitude": "4.2",
-                        "Kedalaman": "10 km",
-                        "Wilayah": "Kota Padang",
-                        "Dirasakan": "",
-                    }
-                ]
-            }
-        }
+        payload = make_bmkg_payload(minutes_ago=10, magnitude="4.2")
         mock_get.return_value = _FakeResponse(payload)
         response = self.client.get("/api/alerts/latest/")
         body = response.json()["data"]
         self.assertFalse(body["is_emergency"])
-        self.assertIsNone(body["alert"]["expires_at"])
+        self.assertIsNone(body["alert"])
+        saved = Alert.objects.get(is_from_bmkg=True)
+        self.assertEqual(saved.status, Alert.Status.EXPIRED)
+
+        history = self.client.get("/api/alerts/?status=all&days=30")
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual(len(history.json()["results"]), 1)
+
+    @patch("apps.alerts.services.requests.get")
+    def test_gempa_bmkg_lama_dalam_30_hari_tidak_memicu_mode_darurat(self, mock_get):
+        payload = make_bmkg_payload(minutes_ago=5 * 24 * 60, magnitude="5.8")
+        mock_get.return_value = _FakeResponse(payload)
+        latest = self.client.get("/api/alerts/latest/").json()["data"]
+        self.assertFalse(latest["is_emergency"])
+        self.assertIsNone(latest["alert"])
+
+        active_list = self.client.get("/api/alerts/?status=active").json()["results"]
+        self.assertEqual(active_list, [])
+
+        history = self.client.get("/api/alerts/?status=all&days=30").json()["results"]
+        self.assertEqual(len(history), 1)
+
+    def test_gempa_aktif_lebih_dari_2_jam_tidak_memicu_mode_darurat(self):
+        now = timezone.now()
+        stale = Alert.objects.create(
+            disaster_type=Alert.DisasterType.EARTHQUAKE,
+            title="Gempa 4 jam lalu",
+            affected_area="Padang",
+            status=Alert.Status.ACTIVE,
+            magnitude=5.8,
+            published_at=now - timedelta(hours=4),
+            expires_at=now + timedelta(hours=2),
+        )
+        self.assertFalse(is_emergency_alert(stale))
+        self.assertIsNone(latest_active_alert())
 
     def test_peringatan_kedaluwarsa_diabaikan(self):
         now = timezone.now()
@@ -99,7 +124,7 @@ class AlertSyncTest(TestCase):
 
     @patch("apps.alerts.services.requests.get")
     def test_hanya_gempa_dekat_padang_yang_disimpan(self, mock_get):
-        mock_get.return_value = _FakeResponse(BMKG_PAYLOAD)
+        mock_get.return_value = _FakeResponse(make_bmkg_payload(minutes_ago=10))
 
         response = self.client.get("/api/alerts/latest/")
         self.assertEqual(response.status_code, 200, response.content)
@@ -114,7 +139,7 @@ class AlertSyncTest(TestCase):
 
     @patch("apps.alerts.services.requests.get")
     def test_request_kedua_memakai_cache(self, mock_get):
-        mock_get.return_value = _FakeResponse(BMKG_PAYLOAD)
+        mock_get.return_value = _FakeResponse(make_bmkg_payload(minutes_ago=10))
         self.client.get("/api/alerts/latest/")
         self.client.get("/api/alerts/latest/")
         self.assertEqual(mock_get.call_count, 1)

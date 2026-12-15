@@ -350,6 +350,13 @@ EMAIL_BACKEND = (
 # --------------------------------------------------------------------------
 FIREBASE_CREDENTIALS_JSON = env("FIREBASE_CREDENTIALS_JSON", default="")
 
+AWS_ENDPOINT_URL_S3 = env("AWS_ENDPOINT_URL_S3", default="")
+AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID", default="")
+AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY", default="")
+AWS_REGION = env("AWS_REGION", default="ap-southeast-1")
+S3_BUCKET_AVATARS = env("S3_BUCKET_AVATARS", default="avatars")
+S3_BUCKET_DAMAGE = env("S3_BUCKET_DAMAGE", default="damage-reports")
+
 SUPABASE_URL = env("SUPABASE_URL", default="")
 SUPABASE_SERVICE_KEY = env("SUPABASE_SERVICE_KEY", default="")
 SUPABASE_BUCKET_AVATARS = env("SUPABASE_BUCKET_AVATARS", default="avatars")

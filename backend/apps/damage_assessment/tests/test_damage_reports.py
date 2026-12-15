@@ -117,7 +117,13 @@ class DamageReportCreateTest(TestCase):
         ids = [row["id"] for row in response.json()["data"]]
         self.assertEqual(ids, [str(mine.id)])
 
-    @override_settings(SUPABASE_URL="", SUPABASE_SERVICE_KEY="")
+    @override_settings(
+        AWS_ENDPOINT_URL_S3="",
+        AWS_ACCESS_KEY_ID="",
+        AWS_SECRET_ACCESS_KEY="",
+        SUPABASE_URL="",
+        SUPABASE_SERVICE_KEY="",
+    )
     def test_multipart_foto_valid_tanpa_supabase_tetap_tersimpan(self):
         """Unggah multipart tanpa konfigurasi storage tidak boleh menggagalkan laporan."""
         self.client.force_authenticate(self.user)
@@ -139,6 +145,9 @@ class DamageReportCreateTest(TestCase):
         self.assertEqual(DamageReport.objects.filter(user=self.user).count(), 1)
 
     @override_settings(
+        AWS_ENDPOINT_URL_S3="",
+        AWS_ACCESS_KEY_ID="",
+        AWS_SECRET_ACCESS_KEY="",
         SUPABASE_URL="https://demo.supabase.co",
         SUPABASE_SERVICE_KEY="svc-key",
     )
@@ -152,7 +161,7 @@ class DamageReportCreateTest(TestCase):
         )
         mock_res = Mock(status_code=200, text="ok")
         with patch(
-            "apps.damage_assessment.services.requests.post",
+            "apps.common.storage.requests.post",
             return_value=mock_res,
         ) as mock_post:
             response = self.client.post(
@@ -167,6 +176,46 @@ class DamageReportCreateTest(TestCase):
         self.assertTrue(
             image_url.startswith(
                 "https://demo.supabase.co/storage/v1/object/public/damage-reports/damage/"
+            ),
+            image_url,
+        )
+
+    @override_settings(
+        AWS_ENDPOINT_URL_S3="https://br-demo.storage.c-4.ap-southeast-1.aws.neon.tech",
+        AWS_ACCESS_KEY_ID="ak-test",
+        AWS_SECRET_ACCESS_KEY="sk-test",
+        AWS_REGION="ap-southeast-1",
+        S3_BUCKET_DAMAGE="damage-reports",
+        SUPABASE_URL="",
+        SUPABASE_SERVICE_KEY="",
+    )
+    def test_multipart_foto_valid_dengan_s3_menyimpan_image_url(self):
+        """Unggah multipart JPEG valid dengan Neon S3 harus menandatangani PUT dan simpan URL."""
+        self.client.force_authenticate(self.user)
+        img = SimpleUploadedFile(
+            "damage.jpg",
+            b"\xff\xd8\xff\xe0" + b"\x00" * 32,
+            content_type="image/jpeg",
+        )
+        mock_res = Mock(status_code=200, text="")
+        with patch(
+            "apps.common.storage.requests.put",
+            return_value=mock_res,
+        ) as mock_put:
+            response = self.client.post(
+                "/api/damage-reports/",
+                {**self.payload, "image": img},
+                format="multipart",
+            )
+
+        self.assertEqual(response.status_code, 201, response.content)
+        mock_put.assert_called_once()
+        headers = mock_put.call_args.kwargs["headers"]
+        self.assertTrue(headers["Authorization"].startswith("AWS4-HMAC-SHA256 "))
+        image_url = response.json()["data"]["image_url"]
+        self.assertTrue(
+            image_url.startswith(
+                "https://br-demo.storage.c-4.ap-southeast-1.aws.neon.tech/damage-reports/damage/"
             ),
             image_url,
         )

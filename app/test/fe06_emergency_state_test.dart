@@ -56,17 +56,17 @@ void main() {
       expect(AppFlags.enableDemoControls, isFalse);
     });
 
-    testWidgets('HomeScreen tanpa demo: pill status tidak memicu darurat',
+    testWidgets('HomeScreen tanpa demo: pill status tidak ditampilkan dan tidak memicu darurat',
         (tester) async {
       await tester.pumpWidget(
         const MaterialApp(home: HomeScreen(showDemoControls: false)),
       );
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Pill tetap tampil sebagai indikator, tetapi tidak membuka mode darurat.
-      expect(find.text('Beranda'), findsWidgets);
-      await tester.tap(find.text('Beranda').first);
-      await tester.pump(const Duration(milliseconds: 400));
+      // Pill header tidak ada di build rilis; label 'Beranda' hanya di BottomNav.
+      expect(find.text('Mode: Darurat'), findsNothing);
+      expect(find.text('Mode: Simulasi'), findsNothing);
+      expect(find.text('Beranda'), findsOneWidget);
 
       expect(find.text('PERINGATAN DARURAT AKTIF'), findsNothing);
       expect(find.text('GOLDEN TIME EVAKUASI TSUNAMI'), findsNothing);
@@ -165,7 +165,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 450));
 
         expect(find.text('PERINGATAN DARURAT AKTIF'), findsOneWidget);
-        expect(find.text('Mode: Darurat'), findsOneWidget);
+        expect(find.text('Mode: Darurat'), findsNothing);
         expect(find.text('GOLDEN TIME EVAKUASI TSUNAMI'), findsOneWidget);
       },
     );

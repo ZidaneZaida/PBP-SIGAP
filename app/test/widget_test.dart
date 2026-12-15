@@ -260,11 +260,11 @@ void main() {
       await tester.tap(find.text('📖 Buku Saku'));
       await tester.pump(const Duration(milliseconds: 200));
 
-      // Verifikasi BukuSakuSheet Modal Bottom Sheet
+      // Verifikasi BukuSakuSheet Modal Bottom Sheet (tanpa tombol TTS Bacakan)
       expect(find.text('Buku Saku Darurat'), findsOneWidget);
       expect(find.text('Panduan Gempa'), findsOneWidget);
       expect(find.text('Panduan Tsunami'), findsOneWidget);
-      expect(find.byIcon(Icons.volume_up), findsNWidgets(2));
+      expect(find.byIcon(Icons.volume_up), findsNothing);
 
       // Tutup BukuSakuSheet
       Navigator.of(tester.element(find.text('Buku Saku Darurat'))).pop();
@@ -327,7 +327,7 @@ void main() {
       expect(find.text('Cari shelter, RS, atau lokasi...'), findsOneWidget);
       expect(find.text('🏃 Shelter Terdekat'), findsOneWidget);
       expect(find.text('🏥 Rumah Sakit & PMI'), findsOneWidget);
-      expect(find.text('⛺ Posko Darurat'), findsOneWidget);
+      expect(find.text('⛺ Posko Darurat'), findsNothing);
       expect(find.text('🌊 Zona Tsunami'), findsOneWidget);
 
       // 3. KARTU NAVIGASI DARURAT (Di Bawah Peta)
@@ -515,17 +515,12 @@ void main() {
       expect(find.text('[SIMULASI] Gempa M 6.0 — Kota Padang'), findsOneWidget);
       expect(find.text('MODE SIMULASI — BUKAN PERINGATAN BMKG ASLI'), findsOneWidget);
       expect(find.text('🚨 BERPOTENSI TSUNAMI'), findsOneWidget);
-      expect(find.text('🔊 Bacakan'), findsOneWidget);
+      expect(find.text('🔊 Bacakan'), findsNothing);
 
       // Toggle penanda tsunami
       await tester.tap(find.text('🚨 BERPOTENSI TSUNAMI'));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.text('✅ TIDAK BERPOTENSI TSUNAMI'), findsOneWidget);
-
-      // Uji Tombol Aksi "🔊 Bacakan"
-      await tester.tap(find.text('🔊 Bacakan'));
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(find.byIcon(Icons.volume_up_rounded), findsWidgets);
     },
   );
 
