@@ -228,11 +228,17 @@ class _PetaScreenState extends State<PetaScreen>
     // agar peta tidak kosong saat offline atau server lambat.
     _loadServerLayers();
     _loadSavedUserLocation();
+    LocationPicker.locationVersion.addListener(_onLocationPreferenceChanged);
   }
 
-  Future<void> _loadSavedUserLocation() async {
+  void _onLocationPreferenceChanged() {
+    _loadSavedUserLocation(forceRefresh: true);
+  }
+
+  Future<void> _loadSavedUserLocation({bool forceRefresh = false}) async {
     final saved = await LocationPicker.loadSavedManualPoint();
-    if (mounted && _userLocation == null && saved != null) {
+    if (!mounted || saved == null) return;
+    if (forceRefresh || _userLocation == null) {
       setState(() => _userLocation = saved);
     }
   }
@@ -254,6 +260,7 @@ class _PetaScreenState extends State<PetaScreen>
 
   @override
   void dispose() {
+    LocationPicker.locationVersion.removeListener(_onLocationPreferenceChanged);
     _searchController.dispose();
     _pulseController.dispose();
     super.dispose();

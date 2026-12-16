@@ -107,8 +107,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return (words[0][0] + words[1][0]).toUpperCase();
   }
 
-  /// Menentukan tipe MIME gambar yang diizinkan server dari nama berkas.
-  String? _resolveImageMime(String filename) {
+  /// Menentukan tipe MIME gambar yang diizinkan server dari nama berkas atau magic bytes.
+  String? _resolveImageMime(String filename, List<int> bytes) {
     final lower = filename.toLowerCase();
     if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
       return 'image/jpeg';
@@ -116,7 +116,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (lower.endsWith('.png')) {
       return 'image/png';
     }
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return 'image/jpeg';
+    }
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0D &&
+        bytes[5] == 0x0A &&
+        bytes[6] == 0x1A &&
+        bytes[7] == 0x0A) {
+      return 'image/png';
+    }
     return null;
+  }
+
+  /// Memastikan ekstensi nama berkas selaras dengan [mimeType] untuk upload multipart.
+  String _ensureImageFilename(String rawName, String mimeType) {
+    final trimmed = rawName.trim();
+    final lower = trimmed.toLowerCase();
+    if (mimeType == 'image/png') {
+      if (lower.endsWith('.png')) return trimmed;
+      return trimmed.isEmpty ? 'avatar.png' : '$trimmed.png';
+    }
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return trimmed;
+    return trimmed.isEmpty ? 'avatar.jpg' : '$trimmed.jpg';
   }
 
   /// Memilih foto dari [source], memvalidasi format/ukuran, lalu mengunggahnya ke backend.
@@ -132,19 +161,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       if (picked == null || !mounted) return;
 
-      final filename = picked.name.isNotEmpty ? picked.name : 'avatar.jpg';
-      final mimeType = _resolveImageMime(filename);
-      if (mimeType == null) {
-        _showSnack('Format foto harus JPEG atau PNG.', isError: true);
-        return;
-      }
-
       final bytes = await picked.readAsBytes();
       if (!mounted) return;
       if (bytes.length > maxBytes) {
         _showSnack('Ukuran foto melebihi batas 5 MB.', isError: true);
         return;
       }
+
+      final mimeType = _resolveImageMime(picked.name, bytes);
+      if (mimeType == null) {
+        _showSnack('Format foto harus JPEG atau PNG.', isError: true);
+        return;
+      }
+      final filename = _ensureImageFilename(picked.name, mimeType);
 
       setState(() => _uploadingPhoto = true);
       final uploadedUrl = await _authService.uploadProfilePhoto(

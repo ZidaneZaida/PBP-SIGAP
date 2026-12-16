@@ -3,18 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:sigap/core/config/app_flags.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/features/alerts/data/alert_repository.dart';
 import 'package:sigap/features/alerts/presentation/screens/peringatan_screen.dart';
 import 'package:sigap/features/emergency/presentation/screens/emergency_beacon_screen.dart';
+import 'package:sigap/features/evacuation/data/evacuation_location_service.dart';
 import 'package:sigap/features/evacuation/presentation/screens/evacuation_guide_screen.dart';
 import 'package:sigap/features/family/presentation/screens/keluarga_screen.dart';
 import 'package:sigap/features/map/presentation/screens/peta_screen.dart';
 import 'package:sigap/features/settings/presentation/screens/pengaturan_screen.dart';
 import 'package:sigap/features/profile/presentation/screens/profile_screen.dart';
 import 'package:sigap/features/vision/presentation/widgets/sigap_vision_home_card.dart';
+import 'package:sigap/widgets/location_picker.dart';
 
 /// Menghitung estimasi waktu tiba gelombang tsunami (*Golden Time*) dalam menit
 /// berdasarkan rumus Revisi Zidan v2.1-Finalized Bagian 7.2:
@@ -65,6 +68,9 @@ class HomeScreen extends StatefulWidget {
   /// dapat diisi tiruan saat pengujian widget.
   final AlertRepository? alertRepository;
 
+  /// Klien API opsional (dipakai untuk injeksi pengujian prakiraan cuaca).
+  final ApiClient? apiClient;
+
   const HomeScreen({
     super.key,
     this.userName = 'Warga Padang',
@@ -73,6 +79,7 @@ class HomeScreen extends StatefulWidget {
     this.initialTab = 0,
     this.showDemoControls = AppFlags.enableDemoControls,
     this.alertRepository,
+    this.apiClient,
   });
 
   @override
@@ -109,19 +116,83 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   // Interaktivitas & Status Pengguna
   bool _isSirenActive = false;
+  late final ApiClient _api = widget.apiClient ?? ApiClient();
+
   /// Prakiraan cuaca Beranda; gagal jaringan menghasilkan null, bukan crash.
   late Future<dynamic> _weather = _fetchWeather();
 
-  Future<dynamic> _fetchWeather() => ApiClient()
-      .get('/api/weather/', requiresAuth: false)
-      .catchError((Object e) {
-        debugPrint('Gagal memuat cuaca: $e');
-        return null;
-      });
+  /// Menentukan koordinat aktif untuk prakiraan cuaca sesuai metode lokasi pengguna.
+  Future<LatLng?> _resolveWeatherPoint() async {
+    final method = await LocationPicker.loadSavedLocationMethod();
+    final manual = await LocationPicker.loadSavedManualPoint();
+    if (method == 'manual' || (method == null && manual != null)) {
+      return manual;
+    }
+    if (method == 'gps') {
+      final result = await DefaultEvacuationLocationService.instance
+          .fetchCurrentLocation();
+      if (!result.isFallback) return result.position;
+      return manual;
+    }
+    return null;
+  }
 
-  void _reloadWeather() {
-    HapticFeedback.selectionClick();
-    setState(() => _weather = _fetchWeather());
+  Future<dynamic> _fetchWeather() async {
+    try {
+      final target = await _resolveWeatherPoint();
+      return await _api.get(
+        '/api/weather/',
+        queryParams: target != null
+            ? {
+                'lat': target.latitude.toStringAsFixed(5),
+                'lon': target.longitude.toStringAsFixed(5),
+              }
+            : null,
+        requiresAuth: false,
+      );
+    } catch (e) {
+      debugPrint('Gagal memuat cuaca: $e');
+      return null;
+    }
+  }
+
+  void _reloadWeather({bool haptic = true}) {
+    if (haptic) HapticFeedback.selectionClick();
+    if (!mounted) return;
+    final nextWeather = _fetchWeather();
+    setState(() {
+      _weather = nextWeather;
+    });
+  }
+
+  void _handleLocationUpdated() {
+    _reloadWeather(haptic: false);
+  }
+
+  Future<void> _pickWeatherArea() async {
+    final savedPoint = await LocationPicker.loadSavedManualPoint();
+    if (!mounted) return;
+    await Navigator.push<LocationChoice>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LocationPicker(
+          initialMethod: 'manual',
+          initialPoint: savedPoint,
+          purpose:
+              'Pilih wilayah di Kota Padang untuk prakiraan cuaca BMKG.',
+        ),
+      ),
+    );
+  }
+
+  /// Memformat nama desa/kecamatan dan waktu slot BMKG pada kartu cuaca.
+  String _formatWeatherLocation(Map<dynamic, dynamic> data) {
+    final area = data['area']?.toString().trim() ?? '';
+    final kec = data['kecamatan']?.toString().trim() ?? '';
+    final time = _formatWeatherTime(data['time']);
+    final place = kec.isNotEmpty && kec != area ? '$area, $kec' : area;
+    if (place.isEmpty) return time;
+    return time.isEmpty ? place : '$place · $time';
   }
 
   /// Memformat stempel waktu ISO8601 BMKG menjadi `HH:mm WIB`.
@@ -158,6 +229,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       HomeScreen.alertRefreshInterval,
       (_) => _refreshAlertStatus(),
     );
+    LocationPicker.locationVersion.addListener(_handleLocationUpdated);
 
     _pulseController = AnimationController(
       vsync: this,
@@ -173,6 +245,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   @override
   void dispose() {
+    LocationPicker.locationVersion.removeListener(_handleLocationUpdated);
     _goldenTimeTimer?.cancel();
     _goldenTimeTimer = null;
     _alertStatusTimer?.cancel();
@@ -907,8 +980,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       const SizedBox(height: 2),
                       Text(
                         hasData
-                            ? '${d['area']} · ${_formatWeatherTime(d['time'])}'
-                            : 'Padang Barat, Kota Padang',
+                            ? _formatWeatherLocation(d)
+                            : 'Kota Padang',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w500,
@@ -917,6 +990,16 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Ganti wilayah cuaca',
+                  onPressed: _pickWeatherArea,
+                  icon: const Icon(
+                    Icons.edit_location_alt_outlined,
+                    color: AppColors.primaryDark,
+                    size: 20,
+                  ),
+                  visualDensity: VisualDensity.compact,
                 ),
                 IconButton(
                   tooltip: 'Muat ulang prakiraan cuaca',

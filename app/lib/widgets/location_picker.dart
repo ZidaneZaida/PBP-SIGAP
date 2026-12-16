@@ -20,6 +20,10 @@ typedef LocationChoice = ({LatLng? point, String source});
 class LocationPicker extends StatefulWidget {
   static const String manualLatPrefsKey = 'sigap_manual_location_lat';
   static const String manualLngPrefsKey = 'sigap_manual_location_lng';
+  static const String locationMethodPrefsKey = 'sigap_location_method';
+
+  /// Penanda reaktif setiap kali metode atau titik lokasi pilihan diperbarui.
+  static final ValueNotifier<int> locationVersion = ValueNotifier<int>(0);
 
   final String purpose;
   final bool optional;
@@ -33,6 +37,32 @@ class LocationPicker extends StatefulWidget {
     this.initialMethod,
     this.initialPoint,
   });
+
+  /// Membaca metode lokasi terakhir yang tersimpan di perangkat ini.
+  static Future<String?> loadSavedLocationMethod() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final method = prefs.getString(locationMethodPrefsKey);
+      if (method != null && locationMethods.containsKey(method)) {
+        return method;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Menyimpan metode lokasi aktif dan memberi sinyal pembaruan ke Beranda/Peta.
+  static Future<void> saveLocationMethod(String method) async {
+    if (!locationMethods.containsKey(method)) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final current = prefs.getString(locationMethodPrefsKey);
+      if (current == method) return;
+      await prefs.setString(locationMethodPrefsKey, method);
+      locationVersion.value++;
+    } catch (_) {}
+  }
 
   /// Membaca koordinat titik manual terakhir yang disimpan di perangkat ini.
   static Future<LatLng?> loadSavedManualPoint() async {
@@ -48,12 +78,13 @@ class LocationPicker extends StatefulWidget {
     }
   }
 
-  /// Menyimpan koordinat titik manual di perangkat agar tampil di Pengaturan & Peta.
+  /// Menyimpan koordinat titik manual di perangkat agar tampil di Pengaturan, Peta & Cuaca.
   static Future<void> saveManualPoint(LatLng point) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble(manualLatPrefsKey, point.latitude);
       await prefs.setDouble(manualLngPrefsKey, point.longitude);
+      locationVersion.value++;
     } catch (_) {}
   }
 
@@ -133,6 +164,9 @@ class _LocationPickerState extends State<LocationPicker> {
     if (point == null) return;
     if (method == 'manual') {
       await LocationPicker.saveManualPoint(point!);
+      await LocationPicker.saveLocationMethod('manual');
+    } else if (method == 'gps') {
+      await LocationPicker.saveLocationMethod('gps');
     }
     if (!mounted) return;
     Navigator.pop(context, (point: point, source: method));

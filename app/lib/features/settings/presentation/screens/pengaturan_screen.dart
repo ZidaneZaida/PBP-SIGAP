@@ -100,6 +100,12 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
     try {
       final data = _parse(await _api.get(ApiConfig.preferences));
       if (!mounted) return;
+      final savedMethod = await LocationPicker.loadSavedLocationMethod();
+      final serverMethod = data['location_method'] as String;
+      if (savedMethod != serverMethod) {
+        await LocationPicker.saveLocationMethod(serverMethod);
+      }
+      if (!mounted) return;
       setState(() {
         _prefData = data;
         _loadingPrefs = false;
@@ -119,6 +125,9 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
       final data = _parse(
         await _api.patch(ApiConfig.preferences, body: {key: value}),
       );
+      if (key == 'location_method') {
+        await LocationPicker.saveLocationMethod(data['location_method'] as String);
+      }
       if (mounted) setState(() => _prefData = data);
     } catch (_) {
       if (mounted) {
