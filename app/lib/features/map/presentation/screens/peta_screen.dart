@@ -227,6 +227,14 @@ class _PetaScreenState extends State<PetaScreen>
     // Data server dimuat di latar belakang; polygon bawaan tetap tampil dulu
     // agar peta tidak kosong saat offline atau server lambat.
     _loadServerLayers();
+    _loadSavedUserLocation();
+  }
+
+  Future<void> _loadSavedUserLocation() async {
+    final saved = await LocationPicker.loadSavedManualPoint();
+    if (mounted && _userLocation == null && saved != null) {
+      setState(() => _userLocation = saved);
+    }
   }
 
   /// Memuat layer zona risiko & heatmap kerusakan dari backend.

@@ -451,6 +451,89 @@ void main() {
     },
   );
 
+  testWidgets(
+    'PengaturanScreen membuka sheet Metode lokasi pilihan dan menyimpan perubahan',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      var currentMethod = 'ask';
+      var patchMethod = '';
+      final mock = MockClient((request) async {
+        if (request.url.path == '/api/me/preferences/' &&
+            request.method == 'GET') {
+          return http.Response(
+            jsonEncode({
+              'status': 'success',
+              'data': {
+                'location_method': currentMethod,
+                'alert_enabled': true,
+                'news_enabled': true,
+                'family_enabled': true,
+              },
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/api/me/preferences/' &&
+            request.method == 'PATCH') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          patchMethod = body['location_method']?.toString() ?? '';
+          currentMethod = patchMethod;
+          return http.Response(
+            jsonEncode({
+              'status': 'success',
+              'data': {
+                'location_method': currentMethod,
+                'alert_enabled': true,
+                'news_enabled': true,
+                'family_enabled': true,
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({'status': 'error', 'message': 'Not found'}),
+          404,
+        );
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SettingsScreen(apiClient: ApiClient.forTest(mock)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Metode lokasi pilihan'), findsOneWidget);
+      expect(find.text('Tanya setiap kali'), findsOneWidget);
+
+      await tester.tap(find.text('Metode lokasi pilihan'));
+      await tester.pumpAndSettle();
+
+      // Sheet terbuka stabil dengan ketiga pilihan metode lokasi.
+      expect(find.text('Lokasi perangkat'), findsOneWidget);
+      expect(find.text('Pilih titik di peta'), findsOneWidget);
+
+      await tester.tap(find.text('Lokasi perangkat'));
+      await tester.pumpAndSettle();
+
+      expect(patchMethod, 'gps');
+      expect(find.text('Lokasi perangkat'), findsOneWidget);
+
+      // Pilih "Pilih titik di peta" harus langsung membuka popup/layar peta.
+      await tester.tap(find.text('Metode lokasi pilihan'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pilih titik di peta'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Pilih lokasi'), findsOneWidget);
+      expect(
+        find.text('Ketuk peta untuk memasang atau memindahkan pin.'),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('Profile screen renders retry state when server unavailable', (
     WidgetTester tester,
   ) async {
