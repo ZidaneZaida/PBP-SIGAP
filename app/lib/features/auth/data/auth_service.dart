@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_config.dart';
@@ -51,6 +52,9 @@ class UserModel {
 
 /// Service untuk menangani operasi autentikasi ke backend Django.
 class AuthService {
+  /// Penanda reaktif setiap kali cache profil pengguna lokal diperbarui.
+  static final ValueNotifier<int> profileVersion = ValueNotifier<int>(0);
+
   final ApiClient _api;
 
   /// Membuat instance [AuthService]; [api] dapat disuntikkan untuk pengujian.
@@ -84,6 +88,7 @@ class AuthService {
         );
       }
       await TokenManager.saveUserData(user.toJson());
+      profileVersion.value++;
       return user;
     }
     throw ApiException(
@@ -117,6 +122,7 @@ class AuthService {
         );
       }
       await TokenManager.saveUserData(user.toJson());
+      profileVersion.value++;
       return user;
     }
     throw ApiException(
@@ -161,6 +167,7 @@ class AuthService {
           existing['photo_url'] = photoUrl;
           await TokenManager.saveUserData(existing);
         }
+        profileVersion.value++;
         return photoUrl;
       }
     }
@@ -177,6 +184,7 @@ class AuthService {
     if (response is Map<String, dynamic>) {
       final user = UserModel.fromJson(response);
       await TokenManager.saveUserData(user.toJson());
+      profileVersion.value++;
       return user;
     }
     throw ApiException(

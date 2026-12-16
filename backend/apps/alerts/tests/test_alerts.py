@@ -1,12 +1,14 @@
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from django.contrib.admin.sites import AdminSite
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.accounts.models import User
+from apps.alerts.admin import AlertAdmin
 from apps.alerts.models import Alert
 from apps.alerts.services import is_emergency_alert, latest_active_alert
 
@@ -235,3 +237,95 @@ class AlertHistoryWindowTest(TestCase):
         )
         response = self.client.get("/api/alerts/?status=active")
         self.assertEqual(self._titles(response), ["Gempa aktif"])
+
+    @patch("apps.alerts.admin._push_alert", return_value=3)
+    def test_admin_action_kirim_push_fcm(self, mock_push):
+        """Aksi AlertAdmin.kirim_push_fcm memanggil _push_alert dan memberi pesan hasil."""
+        alert = Alert.objects.create(
+            disaster_type=Alert.DisasterType.EARTHQUAKE,
+            title="Uji Push Admin",
+            affected_area="Kota Padang",
+            published_at=timezone.now(),
+            status=Alert.Status.ACTIVE,
+        )
+        admin_instance = AlertAdmin(Alert, AdminSite())
+        admin_instance.message_user = Mock()
+        req = RequestFactory().post("/admin/alerts/alert/")
+        admin_instance.kirim_push_fcm(req, Alert.objects.filter(pk=alert.pk))
+
+        mock_push.assert_called_once_with(alert)
+        admin_instance.message_user.assert_called_once()
+        self.assertIn("3 pesan", admin_instance.message_user.call_args.args[1])
+
+
+class OfficerPanelViewTest(TestCase):
+    """Uji Panel Petugas mandiri (/panel-petugas/) untuk demo & kontrol push FCM."""
+
+    def setUp(self):
+        self.citizen = User.objects.create_user(
+            email="warga.panel@sigap.test",
+            password="Password123!",
+            full_name="Warga Biasa",
+            role=User.Role.CITIZEN,
+        )
+        self.officer = User.objects.create_user(
+            email="petugas.panel@sigap.test",
+            password="Password123!",
+            full_name="Petugas SIGAP",
+            role=User.Role.OFFICER,
+            is_staff=True,
+        )
+
+    def test_halaman_panel_petugas_tampil_dan_menolak_warga(self):
+        res_anon = self.client.get("/panel-petugas/")
+        self.assertEqual(res_anon.status_code, 200)
+        self.assertContains(res_anon, "Masuk ke Panel Petugas")
+
+        self.client.force_login(self.citizen)
+        res_citizen = self.client.post("/panel-petugas/", {"action": "quick_drill"})
+        self.assertEqual(res_citizen.status_code, 403)
+        self.assertEqual(Alert.objects.count(), 0)
+
+    @patch("apps.alerts.web_views._push_alert", return_value=2)
+    def test_officer_login_kirim_latihan_resend_create_dan_expire(self, mock_push):
+        login_res = self.client.post(
+            "/panel-petugas/",
+            {
+                "action": "login",
+                "email": "petugas.panel@sigap.test",
+                "password": "Password123!",
+            },
+        )
+        self.assertEqual(login_res.status_code, 302)
+
+        drill_res = self.client.post("/panel-petugas/", {"action": "quick_drill"})
+        self.assertEqual(drill_res.status_code, 302)
+        alert = Alert.objects.get()
+        self.assertIn("[LATIHAN]", alert.title)
+        mock_push.assert_called_once_with(alert)
+
+        resend_res = self.client.post(
+            "/panel-petugas/", {"action": "resend", "alert_id": str(alert.id)}
+        )
+        self.assertEqual(resend_res.status_code, 302)
+        self.assertEqual(mock_push.call_count, 2)
+
+        expire_res = self.client.post(
+            "/panel-petugas/", {"action": "expire", "alert_id": str(alert.id)}
+        )
+        self.assertEqual(expire_res.status_code, 302)
+        alert.refresh_from_db()
+        self.assertEqual(alert.status, Alert.Status.EXPIRED)
+
+        bad_create = self.client.post(
+            "/panel-petugas/",
+            {
+                "action": "create",
+                "title": "Uji",
+                "description": "Isi",
+                "disaster_type": Alert.DisasterType.EARTHQUAKE,
+                "severity": Alert.Severity.AWAS,
+                "minutes": "0",
+            },
+        )
+        self.assertEqual(bad_create.status_code, 400)

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Panel Petugas — SIGAP Kota Padang</title>
+  <style>
+    :root {
+      --bg: #F8F6F0;
+      --surface: #FFFFFF;
+      --primary: #0F3D2E;
+      --primary-hover: #0B2E22;
+      --mint: #E8F5E9;
+      --mint-border: #B7E4C7;
+      --danger: #DC2626;
+      --danger-hover: #B91C1C;
+      --danger-bg: #FEF2F2;
+      --text: #111827;
+      --muted: #4B5563;
+      --border: #E5E7EB;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 16px 40px;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 820px; margin: 0 auto; }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .brand {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--primary);
+    }
+    h1 { font-size: 23px; margin: 2px 0 0; color: var(--primary); }
+    h2 { font-size: 17px; margin: 0 0 10px; color: var(--primary); }
+    .sub { color: var(--muted); font-size: 13.5px; margin: 2px 0 0; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 6px 20px rgba(15, 61, 46, 0.06);
+    }
+    .login-card { max-width: 440px; margin: 48px auto; padding: 28px 24px; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .stat-label { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+    .stat-val { font-size: 26px; font-weight: 800; color: var(--primary); margin-top: 2px; }
+    .banner {
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    .banner-ok { background: var(--mint); border: 1px solid var(--mint-border); color: var(--primary); }
+    .banner-err { background: var(--danger-bg); border: 1px solid #FECACA; color: #991B1B; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 640px) {
+      .stats, .grid-2 { grid-template-columns: 1fr; }
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 5px;
+      color: var(--text);
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #D1D5DB;
+      border-radius: 10px;
+      font: inherit;
+      font-size: 14px;
+      background: #FFFFFF;
+      color: var(--text);
+    }
+    input:focus, select:focus, textarea:focus, button:focus-visible, a:focus-visible {
+      outline: 3px solid #10B981;
+      outline-offset: 2px;
+    }
+    .field { margin-bottom: 12px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn-primary { background: var(--primary); color: #FFFFFF; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-danger { background: var(--danger); color: #FFFFFF; }
+    .btn-danger:hover { background: var(--danger-hover); }
+    .btn-outline { background: #FFFFFF; color: var(--primary); border-color: #D1D5DB; }
+    .btn-outline:hover { background: #F9FAFB; }
+    .btn-sm { padding: 7px 12px; font-size: 12.5px; border-radius: 8px; }
+    .btn-full { width: 100%; }
+    .actions-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .alert-item {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .alert-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      vertical-align: middle;
+    }
+    .badge-active { background: #FEE2E2; color: #991B1B; }
+    .badge-expired { background: #F3F4F6; color: #4B5563; }
+    .meta { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    {% if not authorized %}
+      <section class="card login-card">
+        <div class="brand">SIGAP Kota Padang</div>
+        <h1>Panel Petugas</h1>
+        <p class="sub">Masuk dengan akun petugas atau admin untuk menguji push notification FCM.</p>
+
+        {% if error %}
+          <div class="banner banner-err" role="alert" style="margin-top: 14px;">{{ error }}</div>
+        {% endif %}
+
+        <form method="post" style="margin-top: 18px;">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="login">
+          <div class="field">
+            <label for="id_email">Email Petugas</label>
+            <input id="id_email" name="email" type="email" required autocomplete="username" placeholder="uji.petugas@sigap.id">
+          </div>
+          <div class="field">
+            <label for="id_password">Kata Sandi</label>
+            <input id="id_password" name="password" type="password" required autocomplete="current-password">
+          </div>
+          <button type="submit" class="btn btn-primary btn-full" title="Masuk ke Panel Petugas SIGAP">
+            Masuk ke Panel Petugas
+          </button>
+        </form>
+      </section>
+    {% else %}
+      <header class="topbar">
+        <div>
+          <div class="brand">SIGAP Kota Padang</div>
+          <h1>Panel Petugas &amp; Uji Push FCM</h1>
+          <p class="sub">Masuk sebagai <strong>{{ user.email }}</strong></p>
+        </div>
+        <div class="actions-row">
+          <a href="/admin/" class="btn btn-outline btn-sm" title="Buka Django Admin bawaan">Django Admin</a>
+          <form method="post" style="margin: 0;">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="logout">
+            <button type="submit" class="btn btn-outline btn-sm" title="Keluar dari sesi panel petugas">Keluar</button>
+          </form>
+        </div>
+      </header>
+
+      {% if messages %}
+        {% for msg in messages %}
+          <div class="banner banner-ok" role="status">{{ msg }}</div>
+        {% endfor %}
+      {% endif %}
+
+      {% if error %}
+        <div class="banner banner-err" role="alert">{{ error }}</div>
+      {% endif %}
+
+      <section class="stats">
+        <div class="stat">
+          <div class="stat-label">Perangkat FCM Siap Menerima</div>
+          <div class="stat-val">{{ device_count }}</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Peringatan Berstatus Aktif</div>
+          <div class="stat-val">{{ active_count }}</div>
+        </div>
+      </section>
+
+      <section class="card" style="background: #FFFBEB; border-color: #FDE68A;">
+        <h2>Uji Cepat Pameran (1 Klik)</h2>
+        <p class="sub" style="margin-bottom: 14px;">
+          Mengirim peringatan <strong>[LATIHAN] Gempa M6.0 — Kota Padang</strong> ke seluruh perangkat Android terdaftar dan aktif selama 2 menit, lalu otomatis kedaluwarsa.
+        </p>
+        <form method="post" style="margin: 0;">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="quick_drill">
+          <button type="submit" class="btn btn-danger" title="Buat peringatan latihan 2 menit dan kirim push FCM sekarang">
+            Kirim Latihan Gempa M6.0 (2 menit)
+          </button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Buat Peringatan &amp; Push Kustom</h2>
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="create">
+          <div class="field">
+            <label for="id_title">Judul Peringatan</label>
+            <input id="id_title" name="title" type="text" required maxlength="300" value="[LATIHAN] Peringatan Dini SIGAP">
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="id_disaster_type">Jenis Bencana</label>
+              <select id="id_disaster_type" name="disaster_type">
+                {% for value, label in disaster_choices %}
+                  <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="field">
+              <label for="id_severity">Tingkat Peringatan</label>
+              <select id="id_severity" name="severity">
+                {% for value, label in severity_choices %}
+                  <option value="{{ value }}" {% if value == "awas" %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="id_area">Wilayah Terdampak</label>
+              <input id="id_area" name="affected_area" type="text" maxlength="300" value="Kota Padang (LATIHAN)">
+            </div>
+            <div class="field">
+              <label for="id_minutes">Durasi Aktif (menit, 1–120)</label>
+              <input id="id_minutes" name="minutes" type="number" min="1" max="120" required value="5">
+            </div>
+          </div>
+          <div class="field">
+            <label for="id_description">Deskripsi Singkat</label>
+            <textarea id="id_description" name="description" rows="2" required>Latihan demo pameran SIGAP. Bukan peringatan resmi BMKG.</textarea>
+          </div>
+          <button type="submit" class="btn btn-primary" title="Simpan peringatan baru dan kirim push FCM ke perangkat">
+            Kirim Peringatan &amp; Push FCM
+          </button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>10 Peringatan Terbaru</h2>
+        {% if alerts %}
+          {% for alert in alerts %}
+            <div class="alert-item">
+              <div style="flex: 1 1 260px;">
+                <div>
+                  <strong>{{ alert.title }}</strong>
+                  <span class="badge {% if alert.status == 'active' %}badge-active{% else %}badge-expired{% endif %}">
+                    {{ alert.get_status_display }}
+                  </span>
+                </div>
+                <div class="meta">
+                  {{ alert.get_disaster_type_display }} · {{ alert.affected_area }} · {{ alert.published_at|date:"d M Y H:i" }}
+                </div>
+              </div>
+              <div class="actions-row">
+                <form method="post" style="margin: 0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="resend">
+                  <input type="hidden" name="alert_id" value="{{ alert.id }}">
+                  <button type="submit" class="btn btn-outline btn-sm" title="Kirim ulang push FCM untuk peringatan ini">
+                    Kirim Ulang Push
+                  </button>
+                </form>
+                {% if alert.status == "active" %}
+                  <form method="post" style="margin: 0;">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="expire">
+                    <input type="hidden" name="alert_id" value="{{ alert.id }}">
+                    <button type="submit" class="btn btn-outline btn-sm" title="Akhiri peringatan ini agar Beranda kembali normal">
+                      Akhiri (Normal)
+                    </button>
+                  </form>
+                {% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        {% else %}
+          <p class="sub">Belum ada riwayat peringatan.</p>
+        {% endif %}
+      </section>
+    {% endif %}
+  </main>
+</body>
+</html>

@@ -42,9 +42,8 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (sebelum publikasi store,
-        // google-services.json harus dibuat ulang untuk ID final).
-        applicationId = "com.example.sigap"
+        // Diselaraskan dengan package_name di app/android/app/google-services.json.
+        applicationId = "com.naraya.sigap.gempa.padang.com"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
