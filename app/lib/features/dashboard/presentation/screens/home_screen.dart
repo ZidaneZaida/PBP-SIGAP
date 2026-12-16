@@ -1,5 +1,4 @@
 import 'package:sigap/core/network/api_client.dart';
-import 'package:sigap/features/family/presentation/widgets/family_invite_panel.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -111,12 +110,37 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   // Interaktivitas & Status Pengguna
   bool _isSirenActive = false;
   /// Prakiraan cuaca Beranda; gagal jaringan menghasilkan null, bukan crash.
-  late final _weather = ApiClient()
+  late Future<dynamic> _weather = _fetchWeather();
+
+  Future<dynamic> _fetchWeather() => ApiClient()
       .get('/api/weather/', requiresAuth: false)
       .catchError((Object e) {
-    debugPrint('Gagal memuat cuaca: $e');
-    return null;
-  });
+        debugPrint('Gagal memuat cuaca: $e');
+        return null;
+      });
+
+  void _reloadWeather() {
+    HapticFeedback.selectionClick();
+    setState(() => _weather = _fetchWeather());
+  }
+
+  /// Memformat stempel waktu ISO8601 BMKG menjadi `HH:mm WIB`.
+  String _formatWeatherTime(dynamic raw) {
+    final dt = DateTime.tryParse(raw?.toString() ?? '')?.toLocal();
+    if (dt == null) return raw?.toString() ?? '';
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm WIB';
+  }
+
+  /// Memilih ikon cuaca kontekstual dari deskripsi singkat BMKG.
+  IconData _weatherIcon(String description) {
+    final lower = description.toLowerCase();
+    if (lower.contains('petir')) return Icons.thunderstorm_rounded;
+    if (lower.contains('hujan')) return Icons.water_drop_rounded;
+    if (lower.contains('cerah')) return Icons.wb_sunny_rounded;
+    return Icons.wb_cloudy_rounded;
+  }
 
   // Animasi pulsing untuk badge darurat
   late AnimationController _pulseController;
@@ -559,6 +583,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             const SizedBox(height: 12),
           ],
 
+          // Dalam kondisi normal, SIGAP-Vision (fitur utama) tampil paling atas.
+          // Saat darurat aktif, peringatan & countdown tetap diprioritaskan.
+          if (!_isEmergency) ...[
+            const SigapVisionHomeCard(),
+            const SizedBox(height: 16),
+          ],
+
           // 1. KARTU STATUS UTAMA (Dynamic State UI)
           _buildMainStatusCard(),
 
@@ -578,19 +609,20 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             _buildEmergencyGiantButtons(),
           ],
 
-          const SizedBox(height: 18),
+          const SizedBox(height: 16),
 
           // 2. GRID 2x2 TINDAKAN CEPAT (Quick Actions)
           _buildQuickActionsGrid(),
 
-          const SizedBox(height: 18),
+          if (_isEmergency) ...[
+            const SizedBox(height: 16),
+            // 2b. AKSES SIGAP-VISION — PINDAI KERUSAKAN BANGUNAN
+            const SigapVisionHomeCard(),
+          ],
 
-          // 2b. AKSES SIGAP-VISION — PINDAI KERUSAKAN BANGUNAN
-          const SigapVisionHomeCard(),
+          const SizedBox(height: 16),
 
-          const SizedBox(height: 22),
-
-          // 3. RINGKASAN KELUARGA (Family Circle)
+          // 3. RINGKASAN KELUARGA (Pintasan ke tab Keluarga)
           _buildFamilyCircleSection(),
 
           const SizedBox(height: 20),
@@ -816,14 +848,211 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     );
   }
 
-  // STATE AMAN (Kondisi Normal)
+  /// Kartu status normal: menampilkan prakiraan cuaca BMKG dengan tata letak selaras.
   Widget _buildSafeStatusCard() => FutureBuilder<dynamic>(
     future: _weather,
     builder: (context, snapshot) {
       final d = snapshot.data;
-      return Card(child: ListTile(title: const Text('Prakiraan cuaca · BMKG'),
-        subtitle: Text(d is Map ? '${d['area']} · ${d['time']} (WIB)\n${d['description']} · ${d['temperature']} °C · Kelembapan ${d['humidity']}% · Angin ${d['wind']} km/jam' : snapshot.connectionState == ConnectionState.waiting ? 'Memuat prakiraan…' : 'Prakiraan belum tersedia.')));
-    });
+      final isWaiting = snapshot.connectionState == ConnectionState.waiting;
+      final hasData = d is Map;
+      final desc = hasData ? (d['description']?.toString() ?? '') : '';
+
+      return Container(
+        key: const ValueKey('safe_weather_card'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.borderLight),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.04),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppColors.mintAccent,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    hasData ? _weatherIcon(desc) : Icons.wb_cloudy_rounded,
+                    color: AppColors.primaryDark,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Prakiraan cuaca · BMKG',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryDarkest,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        hasData
+                            ? '${d['area']} · ${_formatWeatherTime(d['time'])}'
+                            : 'Padang Barat, Kota Padang',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textSlate,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Muat ulang prakiraan cuaca',
+                  onPressed: isWaiting ? null : _reloadWeather,
+                  icon: const Icon(
+                    Icons.refresh_rounded,
+                    color: AppColors.primaryDark,
+                    size: 20,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (isWaiting)
+              Row(
+                children: [
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.primaryDark,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Memuat prakiraan…',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12.5,
+                      color: AppColors.textSlate,
+                    ),
+                  ),
+                ],
+              )
+            else if (hasData) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    '${d['temperature']}°C',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 28,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.primaryDarkest,
+                      height: 1.0,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      desc,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  _buildWeatherChip(
+                    Icons.water_drop_outlined,
+                    'Kelembapan ${d['humidity']}%',
+                  ),
+                  _buildWeatherChip(
+                    Icons.air_rounded,
+                    'Angin ${d['wind']} km/jam',
+                  ),
+                ],
+              ),
+            ] else
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Prakiraan belum tersedia.',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12.5,
+                        color: AppColors.textSlate,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _reloadWeather,
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.primaryDark,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: Text(
+                      'Coba lagi',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _buildWeatherChip(IconData icon, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.mintSurface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: AppColors.primaryDark),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: AppColors.primaryDarkest,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   /// Pita penanda bahwa mode darurat berasal dari simulasi lokal.
   Widget _buildSimulationBanner() {
@@ -859,60 +1088,93 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     );
   }
 
+  /// Kartu info siaga di bawah kartu cuaca: akses cepat ke Peta Siaga & tips siaga.
   Widget _buildSafeEducationBanner() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: AppColors.mintAccent.withValues(alpha: 0.35), // hijau sangat pudar (transparan)
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: const Color(0xFFC2DFCD).withValues(alpha: 0.8), // border tipis
-          width: 1,
-        ),
+        color: AppColors.mintSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.borderLight),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Baris 1 (Lokasi Evakuasi): arahkan ke peta, bukan klaim jarak statis.
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              const Text('📍', style: TextStyle(fontSize: 14)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Lokasi evakuasi & rumah sakit dapat dilihat di Peta Siaga.',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primaryDarkest,
-                  ),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _onBottomNavTapped(2),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: AppColors.mintAccent,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.map_outlined,
+                        size: 18,
+                        color: AppColors.primaryDark,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Lokasi evakuasi & rumah sakit dapat dilihat di Peta Siaga.',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primaryDarkest,
+                        ),
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: AppColors.textSlate,
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 5),
-
-          // Baris 2 (Tips Edukasi): 💡 Tips Siaga: Pastikan powerbank Anda terisi penuh saat musim hujan.
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              const Text('💡', style: TextStyle(fontSize: 14)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Tips Siaga: Pastikan powerbank Anda terisi penuh saat musim hujan.',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textSlate,
-                    height: 1.25,
+          const Divider(height: 1, indent: 56, color: AppColors.borderLight),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            child: Row(
+              children: [
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: AppColors.mintAccent,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.tips_and_updates_outlined,
+                    size: 18,
+                    color: AppColors.primaryDark,
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Tips Siaga: Pastikan powerbank Anda terisi penuh saat musim hujan.',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.textSlate,
+                      height: 1.3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -1321,23 +1583,22 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         // Baris 1: Tombol 1 (Merah Tegas) & Tombol 2 (Hijau Tegas)
         Row(
           children: [
-            // Tombol 1: "🚨 BUTUH BANTUAN (SOS)" (Merah Tegas, teks tidak terpotong)
             Expanded(
               child: _buildActionButton(
                 label: 'Butuh bantuan: pilih grup',
-                backgroundColor: const Color(0xFFDC2626), // Merah Tegas
+                icon: Icons.sos_rounded,
+                backgroundColor: const Color(0xFFDC2626),
                 textColor: Colors.white,
                 borderColor: Colors.transparent,
                 onTap: () => _onBottomNavTapped(3),
               ),
             ),
             const SizedBox(width: 12),
-
-            // Tombol 2: "✅ SAYA AMAN" (Hijau Tegas)
             Expanded(
               child: _buildActionButton(
                 label: 'Laporkan aman ke grup',
-                backgroundColor: const Color(0xFF15803D), // Hijau Tegas
+                icon: Icons.verified_user_rounded,
+                backgroundColor: const Color(0xFF15803D),
                 textColor: Colors.white,
                 borderColor: Colors.transparent,
                 onTap: () => _onBottomNavTapped(3),
@@ -1351,11 +1612,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         // Baris 2: Tombol 3 (Sirine SOS) & Tombol 4 (Darurat 112)
         Row(
           children: [
-            // Tombol 3: "🔊 SIRINE SOS" (Ikon speaker/peluit, outline)
             Expanded(
               child: _buildActionButton(
                 label: '🔊 SIRINE SOS',
-                icon: Icons.campaign_rounded,
                 backgroundColor: Colors.white,
                 textColor: AppColors.primaryDark,
                 borderColor: AppColors.borderLight,
@@ -1363,12 +1622,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               ),
             ),
             const SizedBox(width: 12),
-
-            // Tombol 4: "📞 DARURAT 112" (Ikon telepon, outline)
             Expanded(
               child: _buildActionButton(
                 label: '📞 DARURAT 112',
-                icon: Icons.phone_in_talk_rounded,
                 backgroundColor: Colors.white,
                 textColor: AppColors.primaryDark,
                 borderColor: AppColors.borderLight,
@@ -1395,19 +1651,19 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Container(
-          height: 72,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          height: 68,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
             color: backgroundColor,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: borderColor, width: 1.5),
+            border: Border.all(color: borderColor, width: 1.2),
             boxShadow: [
               BoxShadow(
                 color: (backgroundColor == Colors.white
                         ? Colors.black
                         : backgroundColor)
-                    .withValues(alpha: 0.12),
-                blurRadius: 6,
+                    .withValues(alpha: 0.08),
+                blurRadius: 8,
                 offset: const Offset(0, 2),
               ),
             ],
@@ -1418,15 +1674,15 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 if (icon != null) ...[
-                  Icon(icon, color: textColor, size: 22),
-                  const SizedBox(width: 6),
+                  Icon(icon, color: textColor, size: 20),
+                  const SizedBox(width: 7),
                 ],
                 Flexible(
                   child: Text(
                     label,
                     textAlign: TextAlign.center,
                     style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.w800,
                       color: textColor,
                       height: 1.25,
@@ -1442,9 +1698,84 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   }
 
   // ==========================================
-  // 3. RINGKASAN KELUARGA (Family Circle)
+  // 3. RINGKASAN KELUARGA (Pintasan ke Tab Keluarga)
   // ==========================================
-  Widget _buildFamilyCircleSection() => const FamilyInvitePanel();
+  /// Kartu ringkas di Beranda agar kelola grup & undangan tetap terpusat di tab Keluarga.
+  Widget _buildFamilyCircleSection() {
+    return Tooltip(
+      message: 'Buka tab Keluarga',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _onBottomNavTapped(3),
+          borderRadius: BorderRadius.circular(18),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.borderLight),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.04),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: AppColors.mintAccent,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(
+                    Icons.family_restroom_rounded,
+                    color: AppColors.primaryDark,
+                    size: 24,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Lingkaran Keluarga',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryDarkest,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Pantau status keselamatan anggota & kelola grup siaga di tab Keluarga.',
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 12,
+                          color: AppColors.textSlate,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: AppColors.textSlate,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _buildBottomNavigationBar() {
     return Container(

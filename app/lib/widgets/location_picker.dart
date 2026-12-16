@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/network/api_client.dart';
 import '../core/network/api_config.dart';
+import '../core/theme/app_colors.dart';
 import '../features/evacuation/data/evacuation_location_service.dart';
 
 const locationMethods = {
@@ -13,14 +16,47 @@ const locationMethods = {
 };
 typedef LocationChoice = ({LatLng? point, String source});
 
+/// Layar pemilih titik lokasi (GPS perangkat atau ketuk peta manual).
 class LocationPicker extends StatefulWidget {
+  static const String manualLatPrefsKey = 'sigap_manual_location_lat';
+  static const String manualLngPrefsKey = 'sigap_manual_location_lng';
+
   final String purpose;
   final bool optional;
+  final String? initialMethod;
+  final LatLng? initialPoint;
+
   const LocationPicker({
     super.key,
     required this.purpose,
     this.optional = false,
+    this.initialMethod,
+    this.initialPoint,
   });
+
+  /// Membaca koordinat titik manual terakhir yang disimpan di perangkat ini.
+  static Future<LatLng?> loadSavedManualPoint() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lat = prefs.getDouble(manualLatPrefsKey);
+      final lng = prefs.getDouble(manualLngPrefsKey);
+      if (lat == null || lng == null) return null;
+      if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+      return LatLng(lat, lng);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Menyimpan koordinat titik manual di perangkat agar tampil di Pengaturan & Peta.
+  static Future<void> saveManualPoint(LatLng point) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(manualLatPrefsKey, point.latitude);
+      await prefs.setDouble(manualLngPrefsKey, point.longitude);
+    } catch (_) {}
+  }
+
   @override
   State<LocationPicker> createState() => _LocationPickerState();
 }
@@ -31,13 +67,30 @@ class _LocationPickerState extends State<LocationPicker> {
   String? error;
   bool busy = false;
   bool touched = false;
+
   @override
   void initState() {
     super.initState();
-    load();
+    point = widget.initialPoint;
+    if (widget.initialMethod != null &&
+        locationMethods.containsKey(widget.initialMethod)) {
+      method = widget.initialMethod!;
+      touched = true;
+    } else {
+      _loadPreferredMethod();
+    }
+    _restoreSavedPoint();
   }
 
-  Future<void> load() async {
+  Future<void> _restoreSavedPoint() async {
+    final saved = await LocationPicker.loadSavedManualPoint();
+    if (!mounted || point != null || saved == null) return;
+    if (method == 'manual') {
+      setState(() => point = saved);
+    }
+  }
+
+  Future<void> _loadPreferredMethod() async {
     try {
       final p = await ApiClient().get(ApiConfig.preferences);
       if (mounted &&
@@ -48,14 +101,13 @@ class _LocationPickerState extends State<LocationPicker> {
     } catch (_) {
       if (mounted && !touched) {
         setState(
-          () =>
-              error = 'Preferensi tidak tersedia. Pilih metode secara manual.',
+          () => error = 'Preferensi tidak tersedia. Pilih metode secara manual.',
         );
       }
     }
   }
 
-  Future<void> gps() async {
+  Future<void> _useGps() async {
     setState(() {
       touched = true;
       busy = true;
@@ -69,98 +121,241 @@ class _LocationPickerState extends State<LocationPicker> {
     setState(() {
       busy = false;
       if (r.isFallback) {
-        error = 'Lokasi perangkat tidak tersedia. Periksa izin atau pilih titik di peta.';
+        error =
+            'Lokasi perangkat tidak tersedia. Periksa izin atau pilih titik di peta.';
       } else {
         point = r.position;
       }
     });
   }
 
+  Future<void> _confirmPoint() async {
+    if (point == null) return;
+    if (method == 'manual') {
+      await LocationPicker.saveManualPoint(point!);
+    }
+    if (!mounted) return;
+    Navigator.pop(context, (point: point, source: method));
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Pilih lokasi')),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(widget.purpose),
-          Text('Metode: ${locationMethods[method]}'),
-          OutlinedButton(
-            onPressed: busy ? null : gps,
-            child: Text(busy ? 'Mencari lokasi…' : 'Gunakan lokasi perangkat'),
+        backgroundColor: AppColors.backgroundCream,
+        appBar: AppBar(
+          title: Text(
+            'Pilih lokasi',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: AppColors.primaryDarkest,
+            ),
           ),
-          OutlinedButton(
-            onPressed: busy
-                ? null
-                : () => setState(() {
-                    touched = true;
-                    method = 'manual';
-                    point = null;
-                    error = null;
-                  }),
-            child: const Text('Pilih titik di peta'),
+          backgroundColor: AppColors.backgroundCream,
+          surfaceTintColor: Colors.transparent,
+          foregroundColor: AppColors.primaryDarkest,
+          elevation: 0,
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Container(height: 1, color: AppColors.borderLight),
           ),
-          if (method == 'manual') ...[
-            const Text('Ketuk peta untuk memasang atau memindahkan pin.'),
-            SizedBox(
-              height: 270,
-              child: FlutterMap(
-                options: MapOptions(
-                  initialCenter: const LatLng(-0.9471, 100.3658),
-                  initialZoom: 13,
-                  onTap: (_, p) => setState(() {
-                    touched = true;
-                    point = p;
-                  }),
+        ),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(
+                widget.purpose,
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13,
+                  color: AppColors.textSlate,
+                  height: 1.4,
                 ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Metode: ${locationMethods[method]}',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primaryDarkest,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
                 children: [
-                  TileLayer(
-                    urlTemplate: ApiConfig.mapTileUrl,
-                    userAgentPackageName: ApiConfig.mapUserAgentPackage,
-                  ),
-                  if (point != null)
-                    MarkerLayer(
-                      markers: [
-                        Marker(
-                          point: point!,
-                          child: const Icon(Icons.location_pin),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: busy ? null : _useGps,
+                      icon: const Icon(Icons.gps_fixed_rounded, size: 18),
+                      label: Text(
+                        busy ? 'Mencari…' : 'Gunakan lokasi perangkat',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.primaryDark,
+                        side: const BorderSide(color: AppColors.borderLight),
+                        backgroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                      ],
+                      ),
                     ),
-                  SimpleAttributionWidget(
-                    source: Text(ApiConfig.mapAttribution),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => setState(() {
+                                touched = true;
+                                method = 'manual';
+                                error = null;
+                              }),
+                      icon: const Icon(Icons.map_outlined, size: 18),
+                      label: const Text(
+                        'Pilih titik di peta',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: method == 'manual'
+                            ? Colors.white
+                            : AppColors.primaryDark,
+                        backgroundColor: method == 'manual'
+                            ? AppColors.primaryDark
+                            : Colors.white,
+                        side: BorderSide(
+                          color: method == 'manual'
+                              ? AppColors.primaryDark
+                              : AppColors.borderLight,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
-            ),
-          ],
-          if (error != null) Text(error!),
-          if (point != null)
-            Text(
-              '${locationMethods[method]}: ${point!.latitude.toStringAsFixed(5)}, ${point!.longitude.toStringAsFixed(5)}',
-            ),
-          FilledButton(
-            onPressed: point == null || busy
-                ? null
-                : () => Navigator.pop(context, (point: point, source: method)),
-            child: Text(
-              widget.optional ? 'Kirim dengan titik ini' : 'Gunakan titik ini',
-            ),
+              if (method == 'manual') ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Ketuk peta untuk memasang atau memindahkan pin.',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primaryDarkest,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  height: 320,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppColors.borderLight),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: FlutterMap(
+                    options: MapOptions(
+                      initialCenter: point ?? const LatLng(-0.9471, 100.3658),
+                      initialZoom: 13.5,
+                      onTap: (_, p) => setState(() {
+                        touched = true;
+                        point = p;
+                      }),
+                    ),
+                    children: [
+                      TileLayer(
+                        urlTemplate: ApiConfig.mapTileUrl,
+                        userAgentPackageName: ApiConfig.mapUserAgentPackage,
+                      ),
+                      if (point != null)
+                        MarkerLayer(
+                          markers: [
+                            Marker(
+                              point: point!,
+                              width: 40,
+                              height: 40,
+                              child: const Icon(
+                                Icons.location_pin,
+                                color: Color(0xFFDC2626),
+                                size: 36,
+                              ),
+                            ),
+                          ],
+                        ),
+                      SimpleAttributionWidget(
+                        source: Text(ApiConfig.mapAttribution),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  error!,
+                  style: GoogleFonts.plusJakartaSans(
+                    fontSize: 12.5,
+                    color: const Color(0xFFB45309),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              if (point != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.mintSurface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.borderLight),
+                  ),
+                  child: Text(
+                    '${locationMethods[method]}: '
+                    '${point!.latitude.toStringAsFixed(5)}, '
+                    '${point!.longitude.toStringAsFixed(5)}',
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryDarkest,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              FilledButton(
+                onPressed: point == null || busy ? null : _confirmPoint,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primaryDark,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: Text(
+                  widget.optional ? 'Kirim dengan titik ini' : 'Gunakan titik ini',
+                  style: GoogleFonts.plusJakartaSans(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              if (widget.optional)
+                TextButton(
+                  onPressed: () => Navigator.pop(context, (
+                    point: null as LatLng?,
+                    source: 'none',
+                  )),
+                  child: const Text('Kirim tanpa lokasi'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Batal'),
+              ),
+            ],
           ),
-          if (widget.optional)
-            TextButton(
-              onPressed: () => Navigator.pop(context, (
-                point: null as LatLng?,
-                source: 'none',
-              )),
-              child: const Text('Kirim tanpa lokasi'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Batal'),
-          ),
-        ],
-      ),
-    ),
-  );
+        ),
+      );
 }
