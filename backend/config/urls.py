@@ -5,10 +5,12 @@ from django.http import JsonResponse
 from django.urls import include, path
 
 from apps.accounts.web_views import PasswordResetPageView
+from apps.alerts.web_views import OfficerPanelView
 from apps.common.web_views import LegalPageView
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("panel-petugas/", OfficerPanelView.as_view(), name="officer-panel"),
     path("reset-password/", PasswordResetPageView.as_view(), name="password-reset-page"),
     path(
         "privacy/",

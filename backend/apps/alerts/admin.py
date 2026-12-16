@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from apps.alerts.models import Alert, Source
+from apps.alerts.views import _push_alert
 
 
 @admin.register(Source)
@@ -24,4 +25,16 @@ class AlertAdmin(admin.ModelAdmin):
     search_fields = ("title", "affected_area")
     date_hierarchy = "published_at"
     readonly_fields = ("bmkg_datetime", "created_at", "updated_at")
+    actions = ["kirim_push_fcm"]
+
+    @admin.action(description="Kirim push notifikasi FCM untuk peringatan terpilih")
+    def kirim_push_fcm(self, request, queryset):
+        """Mengirim ulang notifikasi FCM secara manual untuk peringatan terpilih."""
+        total = 0
+        for alert in queryset:
+            total += _push_alert(alert)
+        self.message_user(
+            request,
+            f"Push FCM dikirim untuk {queryset.count()} peringatan (diterima: {total} pesan).",
+        )
 

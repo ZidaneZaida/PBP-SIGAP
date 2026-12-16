@@ -39,6 +39,8 @@ build/
 # Kredensial Firebase & signing — jangan pernah di-commit.
 google-services.json
 GoogleService-Info.plist
+*firebase-adminsdk*.json
+firebase-credentials.min.json
 *.jks
 *.keystore
 key.properties

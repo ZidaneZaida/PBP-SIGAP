@@ -60,6 +60,29 @@ class _SigapAppState extends State<SigapApp> {
     // masuk atau oleh layar Login/Register setelah autentikasi, agar tamu tidak
     // diminta izin notifikasi.
     PushNotificationService.onNotificationTap = _handleNotificationTap;
+    PushNotificationService.onForegroundMessage = _handleForegroundMessage;
+  }
+
+  /// Menampilkan ringkasan notifikasi FCM saat aplikasi sedang aktif di layar.
+  void _handleForegroundMessage(RemoteMessage message) {
+    final title = message.notification?.title ?? 'Peringatan SIGAP';
+    final body = message.notification?.body ?? '';
+    final text = body.isEmpty ? title : '$title — $body';
+    _scaffoldMessengerKey.currentState
+      ?..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis),
+          backgroundColor: AppColors.primaryDark,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 6),
+          action: SnackBarAction(
+            label: 'Lihat',
+            textColor: Colors.white,
+            onPressed: () => _handleNotificationTap(message),
+          ),
+        ),
+      );
   }
 
   /// Membuka tab Peringatan saat pengguna mengetuk notifikasi gempa.

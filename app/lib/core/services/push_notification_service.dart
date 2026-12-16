@@ -35,6 +35,9 @@ class PushNotificationService {
   /// Dipanggil saat pengguna menekan notifikasi. Null bila belum dipasang.
   static void Function(RemoteMessage message)? onNotificationTap;
 
+  /// Dipanggil saat pesan FCM masuk ketika aplikasi sedang terbuka di layar.
+  static void Function(RemoteMessage message)? onForegroundMessage;
+
   /// Inisialisasi Firebase, meminta izin notifikasi, lalu mendaftarkan token.
   ///
   /// Aman dipanggil berkali-kali dan di semua platform; hanya Android yang
@@ -63,14 +66,18 @@ class PushNotificationService {
       FirebaseMessaging.onMessageOpenedApp.listen(
         (message) => onNotificationTap?.call(message),
       );
+      FirebaseMessaging.onMessage.listen(
+        (message) => onForegroundMessage?.call(message),
+      );
 
-      await registerCurrentToken();
-
-      // FCM merotasi token (reinstall, reset, pemulihan data). Tanpa ini token
-      // lama tetap tersimpan di backend dan push untuk pengguna menjadi hilang.
-      messaging.onRegistered.listen((token) async {
+      // Backend firebase-admin v6 mengirim lewat token FCM klasik, bukan FID.
+      // Pasang listener sebelum getToken() agar rotasi token ikut tersinkron.
+      // ignore: deprecated_member_use
+      messaging.onTokenRefresh.listen((token) async {
         await _sendToken(token);
       });
+
+      await registerCurrentToken();
     } catch (e) {
       // Firebase tidak siap (mis. tanpa `google-services.json`); izinkan
       // percobaan ulang pada pemanggilan berikutnya.
@@ -94,17 +101,20 @@ class PushNotificationService {
     }
   }
 
-  /// Mendaftarkan perangkat ke FCM, lalu mengirim token ke
-  /// `POST /api/me/device-token/`.
+  /// Mengambil token FCM perangkat lalu mengirimnya ke `POST /api/me/device-token/`.
   ///
   /// Pengguna harus sudah masuk karena endpoint mensyaratkan JWT.
   Future<void> registerCurrentToken() async {
     if (kIsWeb || !Platform.isAndroid) return;
     if (Firebase.apps.isEmpty) return;
     try {
-      final messaging = FirebaseMessaging.instance;
-      // Token dikirim lewat `onRegistered`, bukan nilai balik `register()`.
-      await messaging.register();
+      // Memakai getToken() karena firebase-admin v6 di backend mengirim ke
+      // registration token FCM klasik (bukan Firebase Installation ID).
+      // ignore: deprecated_member_use
+      final token = await FirebaseMessaging.instance.getToken();
+      if (token != null && token.isNotEmpty) {
+        await _sendToken(token);
+      }
     } catch (e) {
       debugPrint('Gagal mendaftarkan token FCM: $e');
     }
@@ -116,34 +126,35 @@ class PushNotificationService {
     if (kIsWeb || !Platform.isAndroid) return;
     if (Firebase.apps.isEmpty) return;
     final token = await _currentToken();
-    if (token == null) return;
-    try {
-      await _client.delete(
-        ApiConfig.deviceToken,
-        body: {'fcm_token': token},
-        requiresAuth: true,
-      );
-    } catch (e) {
-      debugPrint('Gagal menghapus token FCM dari backend: $e');
+    if (token != null && token.isNotEmpty) {
+      try {
+        await _client.delete(
+          ApiConfig.deviceToken,
+          body: {'fcm_token': token},
+          requiresAuth: true,
+        );
+      } catch (e) {
+        debugPrint('Gagal menghapus token FCM dari backend: $e');
+      }
     }
+    _lastToken = null;
     try {
-      await FirebaseMessaging.instance.unregister();
+      // ignore: deprecated_member_use
+      await FirebaseMessaging.instance.deleteToken();
     } catch (e) {
       debugPrint('Gagal membatalkan registrasi FCM: $e');
     }
   }
 
   /// Token FCM perangkat ini; null bila belum tersedia atau Firebase mati.
-  ///
-  /// Memakai token yang sudah tersimpan agar keluar tidak menunggu stream;
-  /// hanya bila belum ada, menunggu `onRegistered` paling lama 5 detik.
   Future<String?> _currentToken() async {
     final cached = _lastToken;
     if (cached != null && cached.isNotEmpty) return cached;
     try {
-      return await FirebaseMessaging.instance.onRegistered
-          .first
-          .timeout(const Duration(seconds: 5));
+      final Future<String?> tokenFuture =
+          // ignore: deprecated_member_use
+          FirebaseMessaging.instance.getToken();
+      return await tokenFuture.timeout(const Duration(seconds: 5));
     } catch (_) {
       return null;
     }

@@ -5,10 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:sigap/core/config/app_flags.dart';
+import 'package:sigap/core/network/token_manager.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
 import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/features/alerts/data/alert_repository.dart';
 import 'package:sigap/features/alerts/presentation/screens/peringatan_screen.dart';
+import 'package:sigap/features/auth/data/auth_service.dart';
 import 'package:sigap/features/emergency/presentation/screens/emergency_beacon_screen.dart';
 import 'package:sigap/features/evacuation/data/evacuation_location_service.dart';
 import 'package:sigap/features/evacuation/presentation/screens/evacuation_guide_screen.dart';
@@ -117,6 +119,24 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   // Interaktivitas & Status Pengguna
   bool _isSirenActive = false;
   late final ApiClient _api = widget.apiClient ?? ApiClient();
+  String _userPhotoUrl = '';
+  late String _displayUserName = widget.userName;
+
+  /// Memuat nama dan URL foto profil terbaru dari cache lokal untuk header Beranda.
+  Future<void> _loadUserHeader() async {
+    try {
+      final user = await TokenManager.getUserData();
+      if (!mounted || user == null) return;
+      final nextName = user['full_name']?.toString().trim() ?? '';
+      final nextPhoto = user['photo_url']?.toString().trim() ?? '';
+      setState(() {
+        if (nextName.isNotEmpty) _displayUserName = nextName;
+        _userPhotoUrl = nextPhoto;
+      });
+    } catch (_) {
+      // Abaikan jika penyimpanan lokal belum tersedia di lingkungan pengujian.
+    }
+  }
 
   /// Prakiraan cuaca Beranda; gagal jaringan menghasilkan null, bukan crash.
   late Future<dynamic> _weather = _fetchWeather();
@@ -230,6 +250,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       (_) => _refreshAlertStatus(),
     );
     LocationPicker.locationVersion.addListener(_handleLocationUpdated);
+    _loadUserHeader();
+    AuthService.profileVersion.addListener(_loadUserHeader);
 
     _pulseController = AnimationController(
       vsync: this,
@@ -245,6 +267,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   @override
   void dispose() {
+    AuthService.profileVersion.removeListener(_loadUserHeader);
     LocationPicker.locationVersion.removeListener(_handleLocationUpdated);
     _goldenTimeTimer?.cancel();
     _goldenTimeTimer = null;
@@ -714,7 +737,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         return 'Pantauan Keluarga';
       case 0:
       default:
-        return 'Halo, ${widget.userName}';
+        return 'Halo, $_displayUserName';
     }
   }
 
@@ -771,25 +794,45 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       child: Row(
         children: [
           // Avatar Pengguna
-          GestureDetector(
-            onTap: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const ProfileScreen()),
-              );
-            },
-            child: CircleAvatar(
-              radius: 21,
-              backgroundColor: isHighContrastEmergency
-                  ? const Color(0xFFDC2626)
-                  : AppColors.primaryDark,
-              child: Text(
-                _getInitials(widget.userName),
-                style: GoogleFonts.plusJakartaSans(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                ),
+          Tooltip(
+            message: 'Buka profil',
+            child: GestureDetector(
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (context) => const ProfileScreen()),
+                );
+              },
+              child: CircleAvatar(
+                radius: 21,
+                backgroundColor: isHighContrastEmergency
+                    ? const Color(0xFFDC2626)
+                    : AppColors.primaryDark,
+                child: _userPhotoUrl.isNotEmpty
+                    ? ClipOval(
+                        child: Image.network(
+                          _userPhotoUrl,
+                          width: 42,
+                          height: 42,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Text(
+                            _getInitials(_displayUserName),
+                            style: GoogleFonts.plusJakartaSans(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      )
+                    : Text(
+                        _getInitials(_displayUserName),
+                        style: GoogleFonts.plusJakartaSans(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                        ),
+                      ),
               ),
             ),
           ),

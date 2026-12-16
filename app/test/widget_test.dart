@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sigap/core/network/api_client.dart';
+import 'package:sigap/core/network/token_manager.dart';
+import 'package:sigap/core/storage/secure_kv_store.dart';
 import 'package:sigap/features/auth/data/auth_service.dart';
 import 'package:sigap/main.dart';
 import 'package:sigap/features/alerts/presentation/screens/alerts_screen.dart';
@@ -738,6 +740,54 @@ void main() {
       expect(requestedWeatherUris.last.queryParameters['lon'], '100.50522');
       expect(find.textContaining('Limau Manis, Pauh'), findsOneWidget);
       expect(find.text('25°C'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Header Beranda menampilkan foto profil tersimpan dan otomatis diperbarui saat profileVersion naik',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      TokenManager.overrideStoreForTesting(InMemoryKeyValueStore());
+      addTearDown(() => TokenManager.overrideStoreForTesting(null));
+
+      await TokenManager.saveUserData({
+        'id': 'u-avatar',
+        'full_name': 'Budi Santoso',
+        'photo_url': 'https://cdn.sigap.test/avatars/budi-1.png',
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomeScreen(
+            alertRepository: _UnavailableAlertRepository(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Halo, Budi Santoso'), findsOneWidget);
+      final imgBefore = tester.widget<Image>(find.byType(Image).first);
+      expect(
+        (imgBefore.image as NetworkImage).url,
+        'https://cdn.sigap.test/avatars/budi-1.png',
+      );
+
+      await TokenManager.saveUserData({
+        'id': 'u-avatar',
+        'full_name': 'Budi Baru',
+        'photo_url': 'https://cdn.sigap.test/avatars/budi-2.png',
+      });
+      AuthService.profileVersion.value++;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Halo, Budi Baru'), findsOneWidget);
+      final imgAfter = tester.widget<Image>(find.byType(Image).first);
+      expect(
+        (imgAfter.image as NetworkImage).url,
+        'https://cdn.sigap.test/avatars/budi-2.png',
+      );
     },
   );
 }

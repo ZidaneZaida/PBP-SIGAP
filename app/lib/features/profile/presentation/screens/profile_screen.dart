@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:sigap/core/network/api_client.dart';
 import 'package:sigap/core/network/api_config.dart';
+import 'package:sigap/core/network/token_manager.dart';
 import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/core/widgets/sigap_logo.dart';
 import 'package:sigap/features/alerts/presentation/screens/alerts_screen.dart';
@@ -71,6 +72,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _load();
   }
 
+  /// Menyinkronkan perubahan nama/foto profil ke cache lokal agar Beranda ikut terbarui.
+  Future<void> _syncCachedProfile({String? fullName, String? photoUrl}) async {
+    final existing = await TokenManager.getUserData() ?? <String, dynamic>{};
+    var changed = false;
+    if (fullName != null &&
+        fullName.isNotEmpty &&
+        existing['full_name'] != fullName) {
+      existing['full_name'] = fullName;
+      changed = true;
+    }
+    if (photoUrl != null && existing['photo_url'] != photoUrl) {
+      existing['photo_url'] = photoUrl;
+      changed = true;
+    }
+    if (!changed) return;
+    await TokenManager.saveUserData(existing);
+    AuthService.profileVersion.value++;
+  }
+
   Future<void> _load() async {
     try {
       final d = await ApiClient().get(ApiConfig.me);
@@ -81,6 +101,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _phoneController.text = d['profile']?['phone'] ?? '';
       _addressController.text = d['profile']?['address_note'] ?? '';
       _photoUrl = d['profile']?['photo_url']?.toString() ?? '';
+      await _syncCachedProfile(
+        fullName: _nameController.text,
+        photoUrl: _photoUrl,
+      );
+      if (!mounted) return;
       setState(() {
         _busy = false;
         _error = null;
@@ -298,6 +323,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             'address_note': _addressController.text.trim(),
           },
         },
+      );
+      await _syncCachedProfile(
+        fullName: _nameController.text.trim(),
+        photoUrl: _photoUrl,
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
