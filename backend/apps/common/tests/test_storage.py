@@ -156,3 +156,55 @@ class StorageHelperTests(TestCase):
             url,
         )
         self.assertTrue(url.endswith(".png"), url)
+
+    def test_sign_s3_put_normalisasi_whitespace_region_aws_prefix_dan_bucket_endpoint(
+        self,
+    ):
+        """Whitespace, prefiks aws- di region, dan suffix bucket pada endpoint tidak merusak URL/SigV4."""
+        payload = b"\xff\xd8\xff\xe0test"
+        fixed_now = datetime(2026, 12, 15, 16, 0, 0, tzinfo=UTC)
+        url, headers = sign_s3_put(
+            endpoint_url="  https://br-demo.storage.c-4.ap-southeast-1.aws.neon.tech/avatars/  ",
+            bucket=" avatars ",
+            key="avatars/1-abc.jpg",
+            data=payload,
+            content_type="image/jpeg",
+            region=" aws-ap-southeast-1 ",
+            access_key=" ak-demo ",
+            secret_key=" sk-demo ",
+            now=fixed_now,
+        )
+
+        self.assertEqual(
+            url,
+            "https://br-demo.storage.c-4.ap-southeast-1.aws.neon.tech/avatars/avatars/1-abc.jpg",
+        )
+        self.assertIn(
+            "AWS4-HMAC-SHA256 Credential=ak-demo/20261215/ap-southeast-1/s3/aws4_request,",
+            headers["Authorization"],
+        )
+
+    @override_settings(
+        AWS_ENDPOINT_URL_S3="https://br-demo.storage.c-4.us-east-2.aws.neon.tech",
+        AWS_ACCESS_KEY_ID="ak-demo",
+        AWS_SECRET_ACCESS_KEY="sk-demo",
+        AWS_REGION="",
+        SUPABASE_URL="",
+        SUPABASE_SERVICE_KEY="",
+    )
+    def test_upload_ekstrak_region_neon_otomatis_saat_aws_region_kosong(self):
+        """Region otomatis diambil dari host Neon bila AWS_REGION dikosongkan."""
+        with patch(
+            "apps.common.storage.requests.put",
+            return_value=Mock(status_code=200, text=""),
+        ) as mock_put:
+            upload_public_object(
+                s3_bucket="avatars",
+                supabase_bucket="avatars",
+                key="avatars/1-ok.jpg",
+                data=b"\xff\xd8\xff\xe0abc",
+                content_type="image/jpeg",
+            )
+
+        auth_header = mock_put.call_args.kwargs["headers"]["Authorization"]
+        self.assertIn("/us-east-2/s3/aws4_request,", auth_header)

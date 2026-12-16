@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,7 @@ import 'package:sigap/features/family/presentation/screens/family_assistance_scr
 import 'package:sigap/features/map/presentation/screens/risk_map_screen.dart';
 import 'package:sigap/features/settings/presentation/screens/settings_screen.dart';
 import 'package:sigap/features/profile/presentation/screens/profile_screen.dart';
+import 'package:sigap/widgets/location_picker.dart';
 
 import 'package:sigap/features/alerts/data/alert_repository.dart';
 import 'package:sigap/features/splash/presentation/screens/splash_screen.dart';
@@ -668,6 +670,74 @@ void main() {
       // Verifikasi kembali ke layar sebelumnya
       expect(find.text('Pengaturan'), findsNothing);
       expect(find.text('Peringatan Bencana'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Prakiraan cuaca Beranda mengikuti titik wilayah tersimpan dan reload otomatis saat diubah',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({
+        LocationPicker.locationMethodPrefsKey: 'manual',
+        LocationPicker.manualLatPrefsKey: -0.78960,
+        LocationPicker.manualLngPrefsKey: 100.39859,
+      });
+
+      final requestedWeatherUris = <Uri>[];
+      final fakeApi = ApiClient.forTest(
+        MockClient((req) async {
+          if (req.url.path == '/api/weather/') {
+            requestedWeatherUris.add(req.url);
+            final lat = double.tryParse(req.url.queryParameters['lat'] ?? '') ?? 0;
+            final isKotoTangah = lat > -0.85;
+            return http.Response(
+              jsonEncode({
+                'status': 'success',
+                'data': {
+                  'area': isKotoTangah ? 'Balai Gadang' : 'Limau Manis',
+                  'kecamatan': isKotoTangah ? 'Koto Tangah' : 'Pauh',
+                  'adm4': isKotoTangah ? '13.71.11.1001' : '13.71.08.1001',
+                  'time': '2026-12-17T01:00:00+07:00',
+                  'temperature': isKotoTangah ? 24 : 25,
+                  'description': isKotoTangah ? 'Berawan' : 'Hujan Ringan',
+                  'humidity': 86,
+                  'wind': 3,
+                },
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('{}', 200);
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomeScreen(
+            alertRepository: _UnavailableAlertRepository(),
+            apiClient: fakeApi,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(requestedWeatherUris.length, 1);
+      expect(requestedWeatherUris.first.queryParameters['lat'], '-0.78960');
+      expect(requestedWeatherUris.first.queryParameters['lon'], '100.39859');
+      expect(find.textContaining('Balai Gadang, Koto Tangah'), findsOneWidget);
+      expect(find.text('24°C'), findsOneWidget);
+
+      // Ubah titik wilayah manual -> kartu cuaca Beranda otomatis memuat ulang
+      await LocationPicker.saveManualPoint(const LatLng(-0.88593, 100.50522));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(requestedWeatherUris.length, 2);
+      expect(requestedWeatherUris.last.queryParameters['lat'], '-0.88593');
+      expect(requestedWeatherUris.last.queryParameters['lon'], '100.50522');
+      expect(find.textContaining('Limau Manis, Pauh'), findsOneWidget);
+      expect(find.text('25°C'), findsOneWidget);
     },
   );
 }
