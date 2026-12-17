@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sigap/core/services/alert_audio_service.dart';
 import 'package:sigap/features/emergency/domain/beacon_models.dart';
 import 'package:sigap/features/emergency/presentation/emergency_beacon_controller.dart';
 
@@ -204,6 +206,21 @@ void main() {
 
       expect(states.length, countAfterStop);
       expect(states.contains(true), isTrue);
+    });
+  });
+
+  group('AlertAudioService WAV synthesis', () {
+    test('buildSirenWav dan buildAlertChimeWav menghasilkan header RIFF/WAVE valid', () {
+      final siren = AlertAudioService.buildSirenWav();
+      final chime = AlertAudioService.buildAlertChimeWav();
+
+      expect(siren.length, greaterThan(44));
+      expect(ascii.decode(siren.sublist(0, 4)), 'RIFF');
+      expect(ascii.decode(siren.sublist(8, 12)), 'WAVE');
+
+      expect(chime.length, greaterThan(44));
+      expect(ascii.decode(chime.sublist(0, 4)), 'RIFF');
+      expect(ascii.decode(chime.sublist(8, 12)), 'WAVE');
     });
   });
 }

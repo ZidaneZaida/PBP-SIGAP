@@ -5,13 +5,13 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_ble_peripheral/flutter_ble_peripheral.dart';
 import 'package:torch_light/torch_light.dart';
 
+import '../../../core/services/alert_audio_service.dart';
 import '../domain/beacon_models.dart';
 
 
@@ -121,10 +121,13 @@ class DefaultEmergencyBeaconDevice implements EmergencyBeaconDevice {
   @override
   Future<void> startSiren() async {
     try {
-      _sirenBytes ??= _buildSirenWav();
-      await _player.setReleaseMode(ReleaseMode.loop);
-      await _player.setVolume(1);
-      await _player.play(BytesSource(_sirenBytes!, mimeType: 'audio/wav'));
+      _sirenBytes ??= AlertAudioService.buildSirenWav();
+      await AlertAudioService.playAlarmWav(
+        _player,
+        _sirenBytes!,
+        'sigap_siren_v2.wav',
+        releaseMode: ReleaseMode.loop,
+      );
     } catch (e) {
       debugPrint('Gagal memutar sirene: $e');
       throw const BeaconException(
@@ -168,54 +171,5 @@ class DefaultEmergencyBeaconDevice implements EmergencyBeaconDevice {
       default:
         return 'Suar Bluetooth belum siap. Coba lagi beberapa saat.';
     }
-  }
-
-  /// Membuat nada sirene WAV 16-bit mono di memori.
-  ///
-  /// Dibangkitkan saat runtime alih-alih dibundel sebagai berkas audio, sehingga
-  /// tidak menambah ukuran APK dan tidak bergantung pada lisensi audio pihak
-  /// ketiga. Nada diberi *fade in/out* singkat agar tidak menimbulkan klik.
-  static Uint8List _buildSirenWav() {
-    const sampleRate = 22050;
-    final totalSamples =
-        (sampleRate * BeaconConfig.sirenCycleSeconds).round();
-    final fadeSamples = (sampleRate * 0.02).round();
-    final data = ByteData(44 + totalSamples * 2);
-
-    void writeAscii(int offset, String text) {
-      for (var i = 0; i < text.length; i++) {
-        data.setUint8(offset + i, text.codeUnitAt(i));
-      }
-    }
-
-    // Header WAV (PCM 16-bit mono).
-    writeAscii(0, 'RIFF');
-    data.setUint32(4, 36 + totalSamples * 2, Endian.little);
-    writeAscii(8, 'WAVEfmt ');
-    data.setUint32(16, 16, Endian.little);
-    data.setUint16(20, 1, Endian.little);
-    data.setUint16(22, 1, Endian.little);
-    data.setUint32(24, sampleRate, Endian.little);
-    data.setUint32(28, sampleRate * 2, Endian.little);
-    data.setUint16(32, 2, Endian.little);
-    data.setUint16(34, 16, Endian.little);
-    writeAscii(36, 'data');
-    data.setUint32(40, totalSamples * 2, Endian.little);
-
-    for (var i = 0; i < totalSamples; i++) {
-      // Envelope: naik-turun halus di tepi agar tidak ada klik.
-      var envelope = 1.0;
-      if (i < fadeSamples) {
-        envelope = i / fadeSamples;
-      } else if (i > totalSamples - fadeSamples) {
-        envelope = (totalSamples - i) / fadeSamples;
-      }
-      final t = i / sampleRate;
-      final sample =
-          math.sin(2 * math.pi * BeaconConfig.sirenFrequencyHz * t) * envelope;
-      data.setInt16(44 + i * 2, (sample * 32000).round(), Endian.little);
-    }
-
-    return data.buffer.asUint8List();
   }
 }

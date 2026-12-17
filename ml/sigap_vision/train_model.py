@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gc
 import json
 import math
 import os
@@ -27,7 +28,6 @@ import numpy as np
 import tensorflow as tf
 from PIL import Image, ImageOps
 from sklearn.metrics import classification_report, confusion_matrix
-from sklearn.utils.class_weight import compute_class_weight
 
 DEFAULT_CLASSES: tuple[str, ...] = (
     "minor",
@@ -36,16 +36,22 @@ DEFAULT_CLASSES: tuple[str, ...] = (
     "not_building",
 )
 ALLOWED_IMAGE_SIZES: tuple[int, ...] = (224, 256, 320)
-MODEL_VERSION = "1.0.0"
-ARCHITECTURE = "MobileNetV3Small"
+ALLOWED_BACKBONES: tuple[str, ...] = ("small", "large")
+DEFAULT_BACKBONE = "large"
+BACKBONE_NAMES: dict[str, str] = {
+    "small": "MobileNetV3Small",
+    "large": "MobileNetV3Large",
+}
+MODEL_VERSION = "1.1.0"
+ARCHITECTURE = BACKBONE_NAMES[DEFAULT_BACKBONE]
 NORMALIZATION_MODE = "minus1_1"
 MAX_TFLITE_BYTES = 8 * 1024 * 1024  # Target batas NFR-AI-02: < 8 MB
 IMAGE_EXTS: frozenset[str] = frozenset({".jpg", ".jpeg", ".png", ".webp", ".bmp"})
 
 CLASS_RECALL_BOOST: dict[str, float] = {
-    "rebar_spalling": 1.25,
-    "shear_crack": 1.15,
-    "damaged": 1.20,
+    "rebar_spalling": 1.08,
+    "shear_crack": 1.0,
+    "damaged": 1.05,
 }
 
 PRODUCT_LIMITATIONS_TEXT = (
@@ -94,22 +100,24 @@ def load_directory_dataset(
     batch_size: int,
     shuffle: bool,
     seed: int = 42,
+    augment_multiplier: int = 1,
 ) -> tf.data.Dataset:
-    """Memuat `tf.data.Dataset` dengan urutan label [class_names] deterministik."""
+    """Memuat `tf.data.Dataset` dengan center-crop 1:1 dan prefetch hemat RAM."""
     ds = tf.keras.utils.image_dataset_from_directory(
         split_dir,
         labels="inferred",
-        label_mode="int",
+        label_mode="categorical",
         class_names=list(class_names),
         shuffle=shuffle,
         seed=seed,
         image_size=(image_size, image_size),
         batch_size=batch_size,
         interpolation="bilinear",
+        crop_to_aspect_ratio=True,
     )
-    if shuffle:
-        ds = ds.shuffle(1000, seed=seed)
-    return ds.prefetch(buffer_size=tf.data.AUTOTUNE)
+    if shuffle and augment_multiplier > 1:
+        ds = ds.repeat(augment_multiplier)
+    return ds.prefetch(2)
 
 
 def validate_non_empty_splits(
@@ -133,22 +141,29 @@ def validate_non_empty_splits(
 
 
 def compute_balanced_class_weights(
-    train_ds: tf.data.Dataset,
+    train_source: dict[str, int] | tf.data.Dataset,
     class_names: tuple[str, ...],
 ) -> dict[int, float]:
-    """Menghitung bobot kelas seimbang dengan prioritas recall kelas kerusakan."""
-    all_labels: list[int] = []
-    for _, labels in train_ds.unbatch():
-        all_labels.append(int(labels.numpy()))
+    """Menghitung bobot kelas seimbang dari hitungan direktori tanpa memuat gambar ke RAM."""
+    if isinstance(train_source, dict):
+        counts = {
+            idx: int(train_source.get(cls_name, 0))
+            for idx, cls_name in enumerate(class_names)
+            if int(train_source.get(cls_name, 0)) > 0
+        }
+    else:
+        counts = {}
+        for _, labels in train_source.unbatch():
+            arr = labels.numpy()
+            idx = int(np.argmax(arr)) if np.ndim(arr) > 0 else int(arr)
+            counts[idx] = counts.get(idx, 0) + 1
 
-    y = np.array(all_labels, dtype=np.int32)
-    unique_classes = np.unique(y)
-    weights = compute_class_weight(
-        class_weight="balanced",
-        classes=unique_classes,
-        y=y,
-    )
-    weight_map = {int(c): float(w) for c, w in zip(unique_classes, weights)}
+    total = sum(counts.values())
+    n_classes = len(counts)
+    weight_map = {
+        idx: float(total / (n_classes * count))
+        for idx, count in counts.items()
+    }
 
     for idx, cls_name in enumerate(class_names):
         if idx in weight_map and cls_name in CLASS_RECALL_BOOST:
@@ -160,21 +175,32 @@ def build_model(
     *,
     image_size: int,
     num_classes: int,
+    backbone_variant: str = DEFAULT_BACKBONE,
 ) -> tuple[tf.keras.Model, tf.keras.Model]:
-    """Membangun model MobileNetV3-Small dengan normalisasi eksplisit [-1, 1]."""
+    """Membangun model MobileNetV3 (small/large) dengan augmentasi & regularisasi L2."""
+    if backbone_variant not in ALLOWED_BACKBONES:
+        raise ValueError(
+            f"backbone_variant harus salah satu dari {ALLOWED_BACKBONES}, bukan {backbone_variant}."
+        )
+
     augmentation = tf.keras.Sequential(
         [
             tf.keras.layers.RandomFlip("horizontal"),
-            tf.keras.layers.RandomRotation(0.08),
-            tf.keras.layers.RandomZoom(0.12),
-            tf.keras.layers.RandomTranslation(0.06, 0.06),
-            tf.keras.layers.RandomContrast(0.15),
-            tf.keras.layers.RandomBrightness(0.15),
+            tf.keras.layers.RandomRotation(0.10),
+            tf.keras.layers.RandomZoom((-0.18, 0.15)),
+            tf.keras.layers.RandomTranslation(0.08, 0.08),
+            tf.keras.layers.RandomContrast(0.22),
+            tf.keras.layers.RandomBrightness(0.22),
         ],
         name="data_augmentation",
     )
 
-    backbone = tf.keras.applications.MobileNetV3Small(
+    backbone_cls = (
+        tf.keras.applications.MobileNetV3Large
+        if backbone_variant == "large"
+        else tf.keras.applications.MobileNetV3Small
+    )
+    backbone = backbone_cls(
         input_shape=(image_size, image_size, 3),
         include_top=False,
         weights="imagenet",
@@ -185,9 +211,17 @@ def build_model(
     inputs = tf.keras.Input(shape=(image_size, image_size, 3), name="image_input")
     x = augmentation(inputs)
     x = tf.keras.layers.Rescaling(scale=1.0 / 127.5, offset=-1.0, name="norm_minus1_1")(x)
+    x = tf.keras.layers.GaussianNoise(0.025, name="sensor_noise")(x)
     x = backbone(x, training=False)
     x = tf.keras.layers.GlobalAveragePooling2D(name="gap")(x)
-    x = tf.keras.layers.Dropout(0.25, name="head_dropout")(x)
+    x = tf.keras.layers.Dropout(0.35, name="head_dropout")(x)
+    x = tf.keras.layers.Dense(
+        128,
+        activation="swish",
+        kernel_regularizer=tf.keras.regularizers.l2(1e-4),
+        name="head_dense",
+    )(x)
+    x = tf.keras.layers.Dropout(0.25, name="head_dropout_2")(x)
     outputs = tf.keras.layers.Dense(
         num_classes,
         activation="softmax",
@@ -204,15 +238,19 @@ def build_inference_model(
     *,
     image_size: int,
 ) -> tf.keras.Model:
-    """Membangun model ekspor tanpa augmentasi agar input float32 [-1, 1] siap pakai."""
+    """Membangun model ekspor tanpa augmentasi/noise agar input float32 [-1, 1] siap pakai."""
     inputs = tf.keras.Input(shape=(image_size, image_size, 3), name="image_input")
     gap = trained_model.get_layer("gap")
     dropout = trained_model.get_layer("head_dropout")
+    dense = trained_model.get_layer("head_dense")
+    dropout_2 = trained_model.get_layer("head_dropout_2")
     head = trained_model.get_layer("predictions")
 
     x = backbone(inputs, training=False)
     x = gap(x)
     x = dropout(x, training=False)
+    x = dense(x)
+    x = dropout_2(x, training=False)
     outputs = head(x)
     return tf.keras.Model(inputs=inputs, outputs=outputs, name="sigap_vision_infer")
 
@@ -224,11 +262,13 @@ def train_two_stage(
     val_ds: tf.data.Dataset,
     class_weights: dict[int, float],
     *,
-    stage1_epochs: int = 8,
-    stage2_epochs: int = 12,
-    unfreeze_top_layers: int = 30,
+    stage1_epochs: int = 10,
+    stage2_epochs: int = 18,
+    unfreeze_top_layers: int = 60,
 ) -> None:
-    """Melatih model dalam 2 tahap: head-only lalu fine-tuning lapisan akhir."""
+    """Melatih model dalam 2 tahap dengan label smoothing & AdamW."""
+    loss_fn = tf.keras.losses.CategoricalCrossentropy(label_smoothing=0.05)
+
     callbacks_stage1 = [
         tf.keras.callbacks.EarlyStopping(
             monitor="val_loss",
@@ -244,8 +284,8 @@ def train_two_stage(
     ]
 
     model.compile(
-        optimizer=tf.keras.optimizers.Adam(learning_rate=1e-3),
-        loss=tf.keras.losses.SparseCategoricalCrossentropy(),
+        optimizer=tf.keras.optimizers.AdamW(learning_rate=1e-3, weight_decay=1e-4),
+        loss=loss_fn,
         metrics=["accuracy"],
     )
     print("\n=== Tahap 1: Training head (backbone dibekukan) ===")
@@ -268,7 +308,7 @@ def train_two_stage(
     callbacks_stage2 = [
         tf.keras.callbacks.EarlyStopping(
             monitor="val_loss",
-            patience=4,
+            patience=5,
             restore_best_weights=True,
         ),
         tf.keras.callbacks.ReduceLROnPlateau(
@@ -280,8 +320,8 @@ def train_two_stage(
     ]
 
     model.compile(
-        optimizer=tf.keras.optimizers.Adam(learning_rate=1e-4),
-        loss=tf.keras.losses.SparseCategoricalCrossentropy(),
+        optimizer=tf.keras.optimizers.AdamW(learning_rate=5e-5, weight_decay=1e-4),
+        loss=loss_fn,
         metrics=["accuracy"],
     )
     print("\n=== Tahap 2: Fine-tuning lapisan akhir backbone ===")
@@ -355,7 +395,7 @@ def evaluate_split(
             [_preprocess_pil_for_model(p, image_size) for p in batch_paths],
             axis=0,
         )
-        probs_list.append(infer_model.predict(batch_arr, verbose=0))
+        probs_list.append(infer_model(batch_arr, training=False).numpy())
 
     probs_arr = np.concatenate(probs_list, axis=0)
     y_pred = np.argmax(probs_arr, axis=1).tolist()
@@ -492,12 +532,12 @@ def calibrate_thresholds(
     val_eval: dict[str, Any],
     class_names: tuple[str, ...],
 ) -> dict[str, Any]:
-    """Mengukur distribusi confidence benar vs salah & mengusulkan 2 ambang."""
+    """Mengukur distribusi confidence benar vs salah & mengusulkan ambang anti-false-positive."""
     if val_eval.get("empty"):
         return {
-            "confidence_threshold": 0.60,
-            "damage_alert_threshold": 0.45,
-            "margin_threshold": 0.12,
+            "confidence_threshold": 0.68,
+            "damage_alert_threshold": 0.64,
+            "margin_threshold": 0.15,
             "not_building_threshold": 0.45,
         }
 
@@ -512,14 +552,14 @@ def calibrate_thresholds(
     correct_mean = float(np.mean(top1[correct_mask])) if np.any(correct_mask) else 0.0
     wrong_mean = float(np.mean(top1[wrong_mask])) if np.any(wrong_mask) else 0.0
 
-    # Usulkan ambang "tidak yakin" yang menolak sebagian besar kesalahan sambil menjaga coverage
+    # Usulkan ambang "tidak yakin" yang menolak prediksi ragu tanpa menjatuhkan coverage
     if np.sum(correct_mask) >= 10:
         p15_correct = float(np.percentile(top1[correct_mask], 15))
-        conf_threshold = float(np.clip(round(p15_correct, 2), 0.55, 0.65))
+        conf_threshold = float(np.clip(round(p15_correct, 2), 0.62, 0.75))
     else:
-        conf_threshold = 0.60
+        conf_threshold = 0.68
 
-    # Ambang waspada lebih rendah untuk kelas kerusakan serius agar recall tidak jatuh
+    # Seimbangkan sensitivitas kerusakan dengan false positive dari kelas minor
     damage_indices = [
         class_names.index(c)
         for c in ("shear_crack", "rebar_spalling", "damaged")
@@ -527,14 +567,22 @@ def calibrate_thresholds(
     ]
     if damage_indices:
         dmg_mask = np.isin(y_true, damage_indices)
-        if np.sum(dmg_mask) >= 10:
-            dmg_probs = np.max(probs[dmg_mask][:, damage_indices], axis=1)
-            p10_dmg = float(np.percentile(dmg_probs, 10))
-            alert_threshold = float(np.clip(round(p10_dmg, 2), 0.35, 0.50))
-        else:
-            alert_threshold = 0.45
+        dmg_recall_anchor = (
+            float(np.percentile(np.max(probs[dmg_mask][:, damage_indices], axis=1), 10))
+            if np.sum(dmg_mask) >= 10
+            else 0.62
+        )
+        minor_anchor = 0.62
+        if "minor" in class_names:
+            minor_idx = class_names.index("minor")
+            minor_mask = y_true == minor_idx
+            if np.sum(minor_mask) >= 10:
+                minor_dmg_scores = np.max(probs[minor_mask][:, damage_indices], axis=1)
+                minor_anchor = float(np.percentile(minor_dmg_scores, 95)) + 0.05
+        blended = max(dmg_recall_anchor, minor_anchor)
+        alert_threshold = float(np.clip(round(blended, 2), 0.58, 0.72))
     else:
-        alert_threshold = 0.45
+        alert_threshold = 0.64
 
     print("\n=== Kalibrasi Confidence ===")
     print(f"Rata-rata confidence prediksi benar : {correct_mean:.4f}")
@@ -545,7 +593,7 @@ def calibrate_thresholds(
     return {
         "confidence_threshold": conf_threshold,
         "damage_alert_threshold": alert_threshold,
-        "margin_threshold": 0.12,
+        "margin_threshold": 0.15,
         "not_building_threshold": 0.45,
         "val_correct_mean_confidence": round(correct_mean, 4),
         "val_wrong_mean_confidence": round(wrong_mean, 4),
@@ -722,6 +770,7 @@ def _read_manifest_source_breakdown(manifest_csv: Path | None) -> dict[str, dict
 def write_training_report(
     output_dir: Path,
     *,
+    architecture: str = ARCHITECTURE,
     class_names: tuple[str, ...],
     image_size: int,
     split_counts: dict[str, dict[str, int]],
@@ -738,7 +787,7 @@ def write_training_report(
         "# Laporan Training & Evaluasi Model SIGAP-Vision",
         "",
         f"- **Tanggal ekspor (UTC):** {datetime.now(timezone.utc).isoformat()}",
-        f"- **Arsitektur:** {ARCHITECTURE} (`weights='imagenet'`, input `{image_size}x{image_size}x3`, normalisasi `[-1, 1]`)",
+        f"- **Arsitektur:** {architecture} (`weights='imagenet'`, input `{image_size}x{image_size}x3`, normalisasi `[-1, 1]`)",
         f"- **Kelas target ({len(class_names)}):** {', '.join(class_names)}",
         "",
         "## 1. Jumlah Data per Split & Kelas",
@@ -845,12 +894,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--image-size",
         type=int,
-        default=224,
+        default=320,
         choices=ALLOWED_IMAGE_SIZES,
     )
-    parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--stage1-epochs", type=int, default=8)
-    parser.add_argument("--stage2-epochs", type=int, default=12)
+    parser.add_argument(
+        "--backbone",
+        type=str,
+        default=DEFAULT_BACKBONE,
+        choices=ALLOWED_BACKBONES,
+    )
+    parser.add_argument("--augment-multiplier", type=int, default=2)
+    parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--stage1-epochs", type=int, default=10)
+    parser.add_argument("--stage2-epochs", type=int, default=16)
     parser.add_argument("--seed", type=int, default=42)
     return parser.parse_args()
 
@@ -863,10 +919,12 @@ def run_training(
     local_test_dir: Path | None = None,
     manifest_csv: Path | None = None,
     output_dir: Path = Path("artifacts"),
-    image_size: int = 224,
-    batch_size: int = 32,
-    stage1_epochs: int = 8,
-    stage2_epochs: int = 12,
+    image_size: int = 320,
+    backbone: str = DEFAULT_BACKBONE,
+    augment_multiplier: int = 2,
+    batch_size: int = 16,
+    stage1_epochs: int = 10,
+    stage2_epochs: int = 16,
     seed: int = 42,
 ) -> dict[str, Any]:
     """Menjalankan training, evaluasi multi-split, kalibrasi, & ekspor TFLite."""
@@ -874,6 +932,11 @@ def run_training(
         raise ValueError(
             f"image_size harus salah satu dari {ALLOWED_IMAGE_SIZES}, bukan {image_size}."
         )
+    if backbone not in ALLOWED_BACKBONES:
+        raise ValueError(
+            f"backbone harus salah satu dari {ALLOWED_BACKBONES}, bukan {backbone}."
+        )
+    architecture = BACKBONE_NAMES[backbone]
 
     class_names = resolve_class_names(train_dir)
     split_counts = {
@@ -883,6 +946,7 @@ def run_training(
         "local_test": count_split_images(local_test_dir, class_names),
     }
     print("Kelas aktif:", class_names)
+    print("Arsitektur aktif:", architecture, f"| resolusi: {image_size}x{image_size}")
     print("Distribusi split:", split_counts)
     validate_non_empty_splits(split_counts["train"], split_counts["val"], class_names)
 
@@ -893,6 +957,7 @@ def run_training(
         batch_size=batch_size,
         shuffle=True,
         seed=seed,
+        augment_multiplier=max(1, augment_multiplier),
     )
     val_ds = load_directory_dataset(
         val_dir,
@@ -903,16 +968,18 @@ def run_training(
         seed=seed,
     )
 
-    class_weights = compute_balanced_class_weights(train_ds, class_names)
+    class_weights = compute_balanced_class_weights(split_counts["train"], class_names)
     print("Class weights:", class_weights)
 
-    model, backbone = build_model(
+    gc.collect()
+    model, backbone_model = build_model(
         image_size=image_size,
         num_classes=len(class_names),
+        backbone_variant=backbone,
     )
     train_two_stage(
         model,
-        backbone,
+        backbone_model,
         train_ds,
         val_ds,
         class_weights,
@@ -922,7 +989,7 @@ def run_training(
 
     infer_model = build_inference_model(
         model,
-        backbone,
+        backbone_model,
         image_size=image_size,
     )
 
@@ -1069,7 +1136,7 @@ def run_training(
 
     metadata = {
         "model_version": MODEL_VERSION,
-        "architecture": ARCHITECTURE,
+        "architecture": architecture,
         "input_size": image_size,
         "normalization": NORMALIZATION_MODE,
         "confidence_threshold": calibration["confidence_threshold"],
@@ -1106,6 +1173,7 @@ def run_training(
     source_breakdown = _read_manifest_source_breakdown(manifest_csv)
     write_training_report(
         output_dir,
+        architecture=architecture,
         class_names=class_names,
         image_size=image_size,
         split_counts=split_counts,
@@ -1118,6 +1186,7 @@ def run_training(
         ten_sample_rows=ten_sample_rows,
     )
     print(f"\nSelesai! Seluruh keluaran tersimpan di: {output_dir}")
+    gc.collect()
     return {
         "metadata": metadata,
         "comparison": comparison,
@@ -1137,6 +1206,8 @@ def main() -> None:
         manifest_csv=args.manifest_csv,
         output_dir=args.output_dir,
         image_size=args.image_size,
+        backbone=args.backbone,
+        augment_multiplier=args.augment_multiplier,
         batch_size=args.batch_size,
         stage1_epochs=args.stage1_epochs,
         stage2_epochs=args.stage2_epochs,

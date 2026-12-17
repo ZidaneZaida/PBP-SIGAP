@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../network/api_client.dart';
 import '../network/api_config.dart';
@@ -38,6 +39,25 @@ class PushNotificationService {
   /// Dipanggil saat pesan FCM masuk ketika aplikasi sedang terbuka di layar.
   static void Function(RemoteMessage message)? onForegroundMessage;
 
+  static const MethodChannel _nativeAlertsChannel =
+      MethodChannel('id.sigap/alerts');
+
+  /// Memunculkan notifikasi sistem Android heads-up ketika pesan tiba saat app aktif.
+  static Future<void> showLocalAlertNotification({
+    required String title,
+    required String body,
+  }) async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      await _nativeAlertsChannel.invokeMethod<void>(
+        'showAlertNotification',
+        {'title': title, 'body': body},
+      );
+    } catch (e) {
+      debugPrint('Gagal menampilkan notifikasi lokal Android: $e');
+    }
+  }
+
   /// Inisialisasi Firebase, meminta izin notifikasi, lalu mendaftarkan token.
   ///
   /// Aman dipanggil berkali-kali dan di semua platform; hanya Android yang
@@ -57,7 +77,11 @@ class PushNotificationService {
       await Firebase.initializeApp();
       final messaging = FirebaseMessaging.instance;
 
-      final settings = await messaging.requestPermission();
+      final settings = await messaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
       if (settings.authorizationStatus == AuthorizationStatus.denied) {
         debugPrint('Izin notifikasi ditolak; push gempa tidak akan tampil.');
         return;

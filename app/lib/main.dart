@@ -3,6 +3,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'core/network/session_events.dart';
 import 'core/network/token_manager.dart';
+import 'core/services/alert_audio_service.dart';
 import 'core/services/push_notification_service.dart';
 import 'core/theme/app_colors.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
@@ -14,12 +15,6 @@ void main() async {
   final isLoggedIn = await TokenManager.isLoggedIn();
   final user = await TokenManager.getUserData();
   final userName = user?['full_name'] as String? ?? 'Warga Padang';
-
-  // Push FCM hanya untuk pengguna yang sudah masuk (endpoint butuh JWT).
-  // Pengguna yang baru masuk di sesi berjalan didaftarkan oleh layar Login.
-  if (isLoggedIn) {
-    unawaited(PushNotificationService().init());
-  }
 
   runApp(SigapApp(
     isUserLoggedIn: isLoggedIn,
@@ -61,19 +56,34 @@ class _SigapAppState extends State<SigapApp> {
     // diminta izin notifikasi.
     PushNotificationService.onNotificationTap = _handleNotificationTap;
     PushNotificationService.onForegroundMessage = _handleForegroundMessage;
+
+    // Inisialisasi FCM setelah frame pertama agar dialog izin POST_NOTIFICATIONS
+    // Android 13+ tampil di atas Activity yang sudah aktif.
+    if (widget.isUserLoggedIn) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(PushNotificationService().init());
+      });
+    }
   }
 
-  /// Menampilkan ringkasan notifikasi FCM saat aplikasi sedang aktif di layar.
+  /// Menampilkan notifikasi heads-up, bunyi alarm, dan banner saat FCM tiba di foreground.
   void _handleForegroundMessage(RemoteMessage message) {
     final title = message.notification?.title ?? 'Peringatan SIGAP';
     final body = message.notification?.body ?? '';
+    unawaited(
+      PushNotificationService.showLocalAlertNotification(
+        title: title,
+        body: body,
+      ),
+    );
+    unawaited(AlertAudioService.instance.playAlertChime());
     final text = body.isEmpty ? title : '$title — $body';
     _scaffoldMessengerKey.currentState
       ?..clearSnackBars()
       ..showSnackBar(
         SnackBar(
           content: Text(text, maxLines: 3, overflow: TextOverflow.ellipsis),
-          backgroundColor: AppColors.primaryDark,
+          backgroundColor: const Color(0xFFB91C1C),
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 6),
           action: SnackBarAction(

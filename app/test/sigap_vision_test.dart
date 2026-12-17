@@ -1395,9 +1395,9 @@ void main() {
       expect(metadata.classes, equals(labels));
       expect(metadata.inputSize, 224);
       expect(metadata.normalization, TfliteInputNormalization.minus1To1);
-      expect(metadata.confidenceThreshold, 0.65);
-      expect(metadata.damageAlertThreshold, 0.5);
-      expect(metadata.marginThreshold, 0.12);
+      expect(metadata.confidenceThreshold, 0.70);
+      expect(metadata.damageAlertThreshold, 0.68);
+      expect(metadata.marginThreshold, 0.15);
       expect(metadata.notBuildingThreshold, 0.45);
     });
   });

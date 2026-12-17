@@ -3,9 +3,9 @@
   "architecture": "MobileNetV3Small",
   "input_size": 224,
   "normalization": "minus1_1",
-  "confidence_threshold": 0.65,
-  "damage_alert_threshold": 0.5,
-  "margin_threshold": 0.12,
+  "confidence_threshold": 0.70,
+  "damage_alert_threshold": 0.68,
+  "margin_threshold": 0.15,
   "not_building_threshold": 0.45,
   "classes": [
     "minor",

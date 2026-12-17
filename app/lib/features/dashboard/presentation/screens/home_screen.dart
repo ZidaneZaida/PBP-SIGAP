@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:sigap/core/config/app_flags.dart';
 import 'package:sigap/core/network/token_manager.dart';
 import 'package:sigap/core/navigation/sigap_transitions.dart';
+import 'package:sigap/core/services/alert_audio_service.dart';
 import 'package:sigap/core/theme/app_colors.dart';
 import 'package:sigap/features/alerts/data/alert_repository.dart';
 import 'package:sigap/features/alerts/presentation/screens/peringatan_screen.dart';
@@ -267,6 +268,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   @override
   void dispose() {
+    unawaited(AlertAudioService.instance.stopSiren());
     AuthService.profileVersion.removeListener(_loadUserHeader);
     LocationPicker.locationVersion.removeListener(_handleLocationUpdated);
     _goldenTimeTimer?.cancel();
@@ -296,6 +298,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         _goldenTimeTimer?.cancel();
         _goldenTimeTimer = null;
         _isSirenActive = false;
+        unawaited(AlertAudioService.instance.stopSiren());
       }
     });
   }
@@ -413,7 +416,12 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     });
 
     if (_isSirenActive) {
-      showDialog(
+      unawaited(
+        AlertAudioService.instance.startSiren().catchError(
+          (Object e) => debugPrint('Gagal memutar sirene beranda: $e'),
+        ),
+      );
+      showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: Colors.white,
@@ -440,6 +448,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           actions: [
             ElevatedButton(
               onPressed: () {
+                unawaited(AlertAudioService.instance.stopSiren());
                 setState(() => _isSirenActive = false);
                 Navigator.pop(ctx);
               },
@@ -454,7 +463,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ),
           ],
         ),
-      );
+      ).whenComplete(() {
+        unawaited(AlertAudioService.instance.stopSiren());
+        if (mounted && _isSirenActive) {
+          setState(() => _isSirenActive = false);
+        }
+      });
+    } else {
+      unawaited(AlertAudioService.instance.stopSiren());
     }
   }
 
