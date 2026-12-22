@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'core/network/session_events.dart';
 import 'core/network/token_manager.dart';
@@ -8,6 +9,7 @@ import 'core/services/push_notification_service.dart';
 import 'core/theme/app_colors.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/dashboard/presentation/screens/dashboard_screen.dart';
+import 'features/landing/presentation/screens/web_landing_screen.dart';
 import 'features/splash/presentation/screens/splash_screen.dart';
 
 void main() async {
@@ -146,10 +148,14 @@ class _SigapAppState extends State<SigapApp> {
           brightness: Brightness.light,
         ),
       ),
-      home: SplashScreen(
-        isUserLoggedIn: widget.isUserLoggedIn,
-        userName: widget.userName,
-      ),
+      home: kIsWeb
+          ? (widget.isUserLoggedIn
+              ? DashboardScreen(userName: widget.userName)
+              : const WebLandingScreen())
+          : SplashScreen(
+              isUserLoggedIn: widget.isUserLoggedIn,
+              userName: widget.userName,
+            ),
     );
   }
 }
